@@ -7,9 +7,12 @@
 // - The GeoJSON for each source is built once per plan with useMemo.
 // - The sources and layers are always mounted (with empty data when there is
 //   no plan), so their order on the map never changes.
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+//
+// When the map cannot draw (see MapProblem.tsx), a card is shown over it and
+// "Reload map" creates only the map again (a new `key` on <Map>), not the page.
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Map, { Layer, NavigationControl, Popup, Source } from 'react-map-gl/maplibre'
-import type { LayerProps, MapLayerMouseEvent } from 'react-map-gl/maplibre'
+import type { ErrorEvent, LayerProps, MapLayerMouseEvent, MapRef } from 'react-map-gl/maplibre'
 import type { ExpressionSpecification, MapSourceDataEvent, Map as MapLibreMap } from 'maplibre-gl'
 import {
   CHECKPOINTS_HIT_LAYER_ID,
@@ -36,6 +39,8 @@ import { NO_DATA_COLOR, riskColorExpression } from '../riskColors'
 import { ENDPOINT_COLOR, ROUTE_CASING_COLOR } from '../routeColors'
 import type { Checkpoint, PlanResponse, Route } from '../types'
 import CheckpointPopup from './CheckpointPopup'
+import MapProblem from './MapProblem'
+import type { MapProblemKind } from './MapProblem'
 import RoutePopup from './RoutePopup'
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron'
@@ -214,15 +219,24 @@ interface MapViewProps {
   plan: PlanResponse | null
   selectedRouteId: number | null
   onSelectRoute: (routeId: number) => void
-  /** Called once with the MapLibre map, so the slider can use setFeatureState. */
+  /** Called with the MapLibre map when it has loaded (again after "Reload map"), so the slider can use setFeatureState. */
   onMapLoad: (map: MapLibreMap) => void
 }
 
 function MapView({ plan, selectedRouteId, onSelectRoute, onMapLoad }: MapViewProps) {
-  // The map instance, set once in onLoad. Effects below wait for it.
+  // The map instance, set in onLoad. Effects below wait for it.
   const [map, setMap] = useState<MapLibreMap | null>(null)
+  // The same map, but set as soon as it is created (before it has loaded).
+  // Only used to hear about lost graphics, which can also happen while loading.
+  const [createdMap, setCreatedMap] = useState<MapLibreMap | null>(null)
   const [cursor, setCursor] = useState('')
   const [popup, setPopup] = useState<PopupTarget | null>(null)
+  // The card shown when the map cannot draw, or null when all is well.
+  const [problem, setProblem] = useState<MapProblemKind | null>(null)
+  // Goes up by one on "Reload map". A new key makes React create a new <Map>.
+  const [mapKey, setMapKey] = useState(0)
+  // The plan and selected route at the moment the graphics were lost (see below).
+  const lostWithRef = useRef<{ plan: PlanResponse | null; selectedRouteId: number | null } | null>(null)
 
   // GeoJSON is built once per plan, not on every render.
   const routeData = useMemo(() => buildRouteFeatures(plan), [plan])
@@ -239,9 +253,75 @@ function MapView({ plan, selectedRouteId, onSelectRoute, onMapLoad }: MapViewPro
     [onMapLoad],
   )
 
+  // react-map-gl gives us the map through `ref` as soon as it is created, and
+  // null when the <Map> is removed.
+  const handleMapRef = useCallback((ref: MapRef | null) => {
+    setCreatedMap(ref ? ref.getMap() : null)
+  }, [])
+
+  // Create a new map. The plan, the selected route and the slider stay; the
+  // effects below draw them again on the new map when its onLoad comes.
+  // Until then App (and so the slider and the route cards) still holds the old,
+  // removed map. That is on purpose: it keeps the slider and its hour mounted,
+  // and every call on a removed map does nothing. The new map takes over in onMapLoad.
+  const reloadMap = useCallback(() => {
+    setMap(null) // stop using the old map; its <Map> is removed
+    setProblem(null)
+    setMapKey((key) => key + 1)
+  }, [])
+
+  // The map could not start, or reported an error while running.
+  // When the MapLibre constructor fails (no WebGL 2), react-map-gl calls onError
+  // with target null (the map does not exist). Other errors (for example a tile
+  // that did not load) have the map as target: we only log them, as react-map-gl
+  // does when there is no onError.
+  const handleError = useCallback((event: ErrorEvent) => {
+    if (!event.target) {
+      setProblem('no-webgl')
+    } else {
+      console.error(event.error)
+    }
+  }, [])
+
+  // The browser can take the map's graphics (WebGL context) away, for example
+  // after sleep or with a software graphics driver. MapLibre then stops drawing.
+  // - Lost: show the card.
+  // - Restored by the browser: MapLibre rebuilds its style from a copy it saved
+  //   at the loss and draws again. Feature-state is not in that copy, but the
+  //   'sourcedata' listeners (selection here, heatmap in useHeatmapHour) put it
+  //   back when the rebuilt sources load. If the plan or the selected route
+  //   changed while the map was lost, the copy is old, so we create a new map.
+  //   We also create a new map if it was lost before it finished loading: the
+  //   saved copy is then empty and MapLibre would stay blank.
+  // We listen on `createdMap`, not `map`, so a loss during loading is caught too.
+  useEffect(() => {
+    if (!createdMap) return
+    const onLost = () => {
+      lostWithRef.current = { plan, selectedRouteId }
+      setProblem('lost')
+    }
+    const onRestored = () => {
+      const lostWith = lostWithRef.current
+      lostWithRef.current = null
+      const neverLoaded = map === null
+      const changed = lostWith && (lostWith.plan !== plan || lostWith.selectedRouteId !== selectedRouteId)
+      if (neverLoaded || changed) {
+        reloadMap()
+      } else {
+        setProblem(null)
+      }
+    }
+    createdMap.on('webglcontextlost', onLost)
+    createdMap.on('webglcontextrestored', onRestored)
+    return () => {
+      createdMap.off('webglcontextlost', onLost)
+      createdMap.off('webglcontextrestored', onRestored)
+    }
+  }, [createdMap, map, plan, selectedRouteId, reloadMap])
+
   const checkpointLayer = useMemo(() => checkpointsLayer(selectedRouteId), [selectedRouteId])
 
-  // A new plan: zoom to all routes.
+  // A new plan, or a new map after "Reload map": zoom to all routes.
   useEffect(() => {
     if (map && plan) {
       fitToRoutes(map, plan.routes)
@@ -302,62 +382,68 @@ function MapView({ plan, selectedRouteId, onSelectRoute, onMapLoad }: MapViewPro
   }
 
   return (
-    <Map
-      initialViewState={INITIAL_VIEW}
-      mapStyle={MAP_STYLE}
-      style={{ width: '100%', height: '100%' }}
-      attributionControl={{ customAttribution: WEATHER_ATTRIBUTION }}
-      interactiveLayerIds={INTERACTIVE_LAYER_IDS}
-      cursor={cursor}
-      onMouseEnter={() => setCursor('pointer')}
-      onMouseLeave={() => setCursor('')}
-      onClick={handleClick}
-      onLoad={handleLoad}
-      dragRotate={false}
-      pitchWithRotate={false}
-    >
-      <NavigationControl position="top-right" showCompass={false} />
+    <>
+      <Map
+        key={mapKey}
+        ref={handleMapRef}
+        initialViewState={INITIAL_VIEW}
+        mapStyle={MAP_STYLE}
+        style={{ width: '100%', height: '100%' }}
+        attributionControl={{ customAttribution: WEATHER_ATTRIBUTION }}
+        interactiveLayerIds={INTERACTIVE_LAYER_IDS}
+        cursor={cursor}
+        onMouseEnter={() => setCursor('pointer')}
+        onMouseLeave={() => setCursor('')}
+        onClick={handleClick}
+        onLoad={handleLoad}
+        onError={handleError}
+        dragRotate={false}
+        pitchWithRotate={false}
+      >
+        <NavigationControl position="top-right" showCompass={false} />
 
-      {/* Order matters: each source's layers are added on top of the ones before. */}
-      <Source id={ROUTES_SOURCE_ID} type="geojson" data={routeData}>
-        <Layer {...routeCasingLayer} />
-        <Layer {...routeOtherLayer} />
-        <Layer {...routeRecommendedLayer} />
-      </Source>
-      <Source id={CHECKPOINTS_SOURCE_ID} type="geojson" data={checkpointData}>
-        <Layer {...checkpointLayer} />
-        {/* Directly above the visible dots, below the end points. */}
-        <Layer {...checkpointsHitLayer} />
-      </Source>
-      <Source id={ENDPOINTS_SOURCE_ID} type="geojson" data={endpointData}>
-        <Layer {...endpointsLayer} />
-      </Source>
-      <Source id={ROUTE_LABELS_SOURCE_ID} type="geojson" data={routeLabelData}>
-        <Layer {...routeLabelsLayer} />
-      </Source>
-      {/* Added last, but beforeId puts it under the route casing. */}
-      <Source id={WX_SOURCE_ID} type="geojson" data={cellData}>
-        <Layer {...wxFillLayer} />
-      </Source>
+        {/* Order matters: each source's layers are added on top of the ones before. */}
+        <Source id={ROUTES_SOURCE_ID} type="geojson" data={routeData}>
+          <Layer {...routeCasingLayer} />
+          <Layer {...routeOtherLayer} />
+          <Layer {...routeRecommendedLayer} />
+        </Source>
+        <Source id={CHECKPOINTS_SOURCE_ID} type="geojson" data={checkpointData}>
+          <Layer {...checkpointLayer} />
+          {/* Directly above the visible dots, below the end points. */}
+          <Layer {...checkpointsHitLayer} />
+        </Source>
+        <Source id={ENDPOINTS_SOURCE_ID} type="geojson" data={endpointData}>
+          <Layer {...endpointsLayer} />
+        </Source>
+        <Source id={ROUTE_LABELS_SOURCE_ID} type="geojson" data={routeLabelData}>
+          <Layer {...routeLabelsLayer} />
+        </Source>
+        {/* Added last, but beforeId puts it under the route casing. */}
+        <Source id={WX_SOURCE_ID} type="geojson" data={cellData}>
+          <Layer {...wxFillLayer} />
+        </Source>
 
-      {popupRoute && popupPlace && (
-        <Popup
-          longitude={popupPlace.lon}
-          latitude={popupPlace.lat}
-          anchor="bottom"
-          offset={12}
-          maxWidth="290px"
-          closeOnClick={false}
-          onClose={() => setPopup(null)}
-        >
-          {popupCheckpoint ? (
-            <CheckpointPopup route={popupRoute} checkpoint={popupCheckpoint} />
-          ) : (
-            <RoutePopup route={popupRoute} />
-          )}
-        </Popup>
-      )}
-    </Map>
+        {popupRoute && popupPlace && (
+          <Popup
+            longitude={popupPlace.lon}
+            latitude={popupPlace.lat}
+            anchor="bottom"
+            offset={12}
+            maxWidth="290px"
+            closeOnClick={false}
+            onClose={() => setPopup(null)}
+          >
+            {popupCheckpoint ? (
+              <CheckpointPopup route={popupRoute} checkpoint={popupCheckpoint} />
+            ) : (
+              <RoutePopup route={popupRoute} />
+            )}
+          </Popup>
+        )}
+      </Map>
+      {problem && <MapProblem kind={problem} onReload={reloadMap} />}
+    </>
   )
 }
 

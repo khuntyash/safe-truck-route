@@ -10,6 +10,7 @@
 // - downloadingWeather: true while the browser downloads the forecast itself
 //                    (the server's shared weather quota is used up, see api.ts)
 // - map:             the MapLibre map, given to the slider so it can recolor cells
+//                    (MapView sends a new one after "Reload map"; the slider moves to it)
 // The slider hour is NOT here. It lives inside TimeSlider, so moving the slider
 // never re-renders App or MapView.
 import { useCallback, useEffect, useRef, useState } from 'react'
