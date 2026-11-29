@@ -79,6 +79,7 @@ def main() -> int:
         "vehicle_weight_kg": plan.vehicle_weight_kg(LOAD_LB, TARE_KG),
         "assumed_tare_kg": TARE_KG,
         "synthetic_weather": True,
+        "weather_source": plan.WEATHER_SYNTHETIC,
     }
     result = plan.assemble_plan(req, routes, make_series_for(series_start_unix), now)
 

@@ -7,13 +7,16 @@
 // - lastRequest:     the last plan request, so "Try again" can send it again
 // - healthSlow:      true while the health ping is slow (the free server is waking up)
 // - planSlow:        true while a plan request takes longer than 8 s
+// - downloadingWeather: true while the browser downloads the forecast itself
+//                    (the server's shared weather quota is used up, see api.ts)
 // - map:             the MapLibre map, given to the slider so it can recolor cells
 // The slider hour is NOT here. It lives inside TimeSlider, so moving the slider
 // never re-renders App or MapView.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import './App.css'
 import { ApiError, getHealth, planFieldOf, postPlan, toApiError } from './api'
+import type { PlanStage } from './api'
 import Legend from './components/Legend'
 import MapView from './components/MapView'
 import RouteCards from './components/RouteCards'
@@ -103,6 +106,9 @@ export default function App() {
   const [lastRequest, setLastRequest] = useState<PlanRequest | null>(null)
   const [healthSlow, setHealthSlow] = useState(false)
   const [planSlow, setPlanSlow] = useState(false)
+  const [downloadingWeather, setDownloadingWeather] = useState(false)
+  // Cancels the plan request that is running, when a new one starts.
+  const planController = useRef<AbortController | null>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
 
   // Wake the server as soon as the page opens (free hosting sleeps when idle).
@@ -132,18 +138,35 @@ export default function App() {
   }, [])
 
   async function runPlan(request: PlanRequest) {
+    // A new plan replaces one that is still running (for example one whose
+    // weather the browser is still downloading): cancel the old one.
+    planController.current?.abort()
+    const controller = new AbortController()
+    planController.current = controller
+
     setLastRequest(request)
     setLoading(true)
     setError(null)
+    setDownloadingWeather(false)
     const slowTimer = window.setTimeout(() => setPlanSlow(true), PLAN_SLOW_MS)
+    const onProgress = (stage: PlanStage) => {
+      if (!controller.signal.aborted) setDownloadingWeather(stage === 'browser_weather')
+    }
     try {
-      showPlan(await postPlan(request))
+      const next = await postPlan(request, onProgress, controller.signal)
+      if (!controller.signal.aborted) showPlan(next)
     } catch (caught) {
-      setError(toApiError(caught))
+      // A cancelled plan was replaced by a newer one: say nothing about it.
+      if (!controller.signal.aborted) setError(toApiError(caught))
     } finally {
       window.clearTimeout(slowTimer)
-      setPlanSlow(false)
-      setLoading(false)
+      // Only the newest plan may end the loading state.
+      if (planController.current === controller) {
+        planController.current = null
+        setPlanSlow(false)
+        setDownloadingWeather(false)
+        setLoading(false)
+      }
     }
   }
 
@@ -228,6 +251,7 @@ export default function App() {
           error={bannerError}
           serverWaking={healthSlow}
           planSlow={planSlow}
+          downloadingWeather={downloadingWeather}
           onRetry={retry}
         />
 

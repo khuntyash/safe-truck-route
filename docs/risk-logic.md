@@ -138,6 +138,8 @@ def snow_level(in_hr):
 
 `past_days=1` makes every series start at yesterday 00:00 UTC (264 hourly values). Why: Open-Meteo's "today" is the UTC date. A plan made at 23:59:57 UTC can fetch its weather at 00:00:02, when "today" is already the next day; without the past day, the first checkpoint and heatmap hour 0 would be "No data".
 
+**Browser weather fallback.** When Open-Meteo refuses the server (HTTP 429, 5xx or a timeout, or our own budget is full) and `WEATHER_SOURCE` is `auto`, or always when it is `browser`, the server answers 409 `WEATHER_NEEDED` with this same request (URL, parameters, 100 points per call), the list of weather points and the hours it needs. The visitor's browser downloads it and sends the numbers back in the `weather` field, one value per point and hour, as Open-Meteo gave them (not rounded, so the rounding of section 4 happens only once, after rain + showers are added, exactly as with the server's own weather). The server then runs exactly the same steps as below (hour pick, risk, route stats, ranking, heatmap) on those numbers. The browser only downloads; it decides nothing. A point the browser did not send is "No data", never Low. See README section 2 ("Browser weather fallback") and Decisions item 10.
+
 **Which field feeds which risk input:**
 
 | Risk input | Open-Meteo field | Why |
@@ -311,7 +313,7 @@ def format_duration(seconds: int) -> str:
 - If that gives more than **220** cells, we use 1.0-degree cells, and if 1.0 degree still gives more than 220, 2.0-degree cells with the warning "Heatmap is coarse (2-degree cells) on this long trip."
 - Why 220 (the first plan said 150): a Dallas-Denver plan with 3 routes needs about 160-170 cells at 0.5 degree. With 150 it fell back to coarse 1.0-degree cells. 220 keeps the main demo trips sharp (a test checks that the 3 Dallas-Denver fixture routes keep 0.5-degree cells).
 - Cell centers are multiples of 0.5 (or 1.0, 2.0), so they are also points of the 0.25-degree weather grid. Only the cell centers that the checkpoints did not already fetch are requested.
-- **Short weather budget:** if those new points do not fit in our weather budget for this minute (`RateLimited`), we try again with the next bigger cell size, which needs fewer new points, and add the warning "Heatmap uses bigger cells, because the weather limit was close." The budget check runs before any HTTP call, so a refused try costs nothing. Why: on a real Seattle-Miami plan the checkpoints used 182 points and the heatmap cells needed 263 more, which is over 400, so the heatmap was skipped on every first plan. Only if even 2.0-degree cells do not fit is the heatmap skipped (with a warning).
+- **Short weather budget:** if those new points do not fit in our weather budget for this minute (`RateLimited`), we try again with the next bigger cell size, which needs fewer new points, and add the warning "Heatmap uses bigger cells, because the weather limit was close." The budget check runs before any HTTP call, so a refused try costs nothing. Why: on a real Seattle-Miami plan the checkpoints used 182 points and the heatmap cells needed 263 more, which is over 400, so the heatmap was skipped on every first plan. Only if even 2.0-degree cells do not fit is the heatmap skipped (with a warning). With the browser's weather (`weather_source: "browser"`) there is no budget: the browser was asked for every 0.5-degree (or 1.0 / 2.0 on very long trips) cell center, so the heatmap keeps its normal cells.
 
 **Risk per cell and hour** (`heatmap.build_grid`):
 - The same `classify(wind, rain, snow, load_lb)` with the user's load.
@@ -320,7 +322,7 @@ def format_duration(seconds: int) -> str:
 - **Exception:** when the departure is more than 48 hours after now (departures up to 7 days ahead are allowed), a window from now would show nothing of the trip. Then hour 0 is the departure hour, floored (`window_start = "departure"`, `departure_offset_h = 0`), the slider labels say "departure +5 h", and the slider card explains it. The forecast covers 10 days, so the whole window has data.
 - Missing data gives `-1`.
 - When the load changes, a new plan request is needed, because the load is a form input.
-- If the heatmap weather cannot be fetched (budget or service error), the plan is still returned, with `heatmap: null` and a warning.
+- If the heatmap weather cannot be fetched (budget or service error), the plan is still returned, with `heatmap: null` and a warning. One exception starts the browser fallback: in `auto` mode, when Open-Meteo itself blocked the server (429, so `om:blocked` is set) and the plan has no heatmap, the server answers 409 `WEATHER_NEEDED`, and the browser downloads the weather for the checkpoints and every cell. Our own budget or a 5xx during the heatmap does not start it.
 
 ---
 

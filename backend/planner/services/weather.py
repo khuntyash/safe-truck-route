@@ -47,9 +47,20 @@ QUERY_PARAMS = {
 }
 CHUNK_SIZE = 100  # points per GET (a URL of about 2-3 KB)
 TIMEOUT_S = 20
-RETRY_WAIT_S = 2  # wait this long after a 429, then retry once
-RATE_LIMIT_RETRY_AFTER_S = 60  # what we tell the user after the second 429
+RETRY_WAIT_S = 2  # WEATHER_SOURCE=server: wait this long after a 429, then retry once
+RATE_LIMIT_RETRY_AFTER_S = 60  # what we tell the user after the last 429
 CM_PER_INCH = 2.54
+
+# --- "Server is blocked" memory -------------------------------------------------
+# Open-Meteo limits requests per IP address. On free hosting many apps share one
+# IP, so the daily limit can be used up by others. After a 429 we remember it,
+# so the next plans go straight to the browser fallback (WEATHER_SOURCE=auto)
+# and do not ask Open-Meteo again and again.
+BLOCKED_CACHE_KEY = "om:blocked"
+DAILY_LIMIT_WORD = "Daily"  # Open-Meteo: "Daily API request limit exceeded. ..."
+MINUTE_BLOCK_S = 60  # the minutely limit (or an unknown reason) is remembered this long
+AFTER_MIDNIGHT_S = 60  # the daily limit is remembered until next UTC midnight + this
+MAX_REASON_LENGTH = 200  # we log at most this much of Open-Meteo's text
 
 # --- Cache --------------------------------------------------------------------
 CACHE_TTL_S = 3600
@@ -144,11 +155,61 @@ def _series_from_result(result: dict) -> dict:
     }
 
 
-def _get_with_retry(params: dict) -> requests.Response:
-    """GET Open-Meteo. On 429 wait RETRY_WAIT_S and retry once.
+# =============================================================================
+# "Server is blocked" memory (after an Open-Meteo 429)
+# =============================================================================
 
+
+def server_blocked() -> bool:
+    """True while we remember a recent Open-Meteo 429 (see _remember_block())."""
+    return cache.get(BLOCKED_CACHE_KEY) is not None
+
+
+def _rate_limit_reason(response) -> str:
+    """The "reason" text of an Open-Meteo 429 answer, or "" when there is none.
+
+    Open-Meteo answers {"reason": "Daily API request limit exceeded. ...", "error": true}.
+    """
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    reason = data.get("reason")
+    if not isinstance(reason, str):
+        return ""
+    return reason[:MAX_REASON_LENGTH]
+
+
+def block_seconds(reason: str, now_unix: float) -> int:
+    """How long to remember a 429: the daily limit until next UTC midnight + 60 s, else 60 s."""
+    if DAILY_LIMIT_WORD in reason:
+        seconds_to_midnight = SECONDS_PER_DAY - int(now_unix) % SECONDS_PER_DAY
+        return seconds_to_midnight + AFTER_MIDNIGHT_S
+    return MINUTE_BLOCK_S
+
+
+def _remember_block(response, will_retry: bool) -> None:
+    """Save "Open-Meteo refused us" in the cache, and log one warning line (no URL, no key)."""
+    reason = _rate_limit_reason(response)
+    seconds = block_seconds(reason, time.time())
+    cache.set(BLOCKED_CACHE_KEY, reason or "unknown", timeout=seconds)
+    next_step = f"retrying in {RETRY_WAIT_S} s" if will_retry else "not retrying"
+    logger.warning(
+        "Open-Meteo returned 429 (%s); blocked for %d s, %s", reason or "no reason given", seconds, next_step
+    )
+
+
+def _get_with_retry(params: dict) -> requests.Response:
+    """GET Open-Meteo.
+
+    On a 429 we remember the block (server_blocked()). With WEATHER_SOURCE=server
+    we wait RETRY_WAIT_S and retry once, like before. With "auto" or "browser"
+    we do not wait: the browser fallback is faster than a retry.
     Error messages never contain the URL.
     """
+    retry_allowed = settings.WEATHER_SOURCE == "server"
     for attempt in range(2):
         try:
             response = SESSION.get(FORECAST_URL, params=params, timeout=TIMEOUT_S)
@@ -156,8 +217,9 @@ def _get_with_retry(params: dict) -> requests.Response:
             raise UpstreamError("Weather service request failed (timeout or network error).") from None
 
         if response.status_code == 429:
-            if attempt == 0:
-                logger.warning("Open-Meteo returned 429, retrying in %s s", RETRY_WAIT_S)
+            will_retry = retry_allowed and attempt == 0
+            _remember_block(response, will_retry)
+            if will_retry:
                 time.sleep(RETRY_WAIT_S)
                 continue
             raise RateLimited(
@@ -206,7 +268,8 @@ def get_series(points: list[tuple[float, float]]) -> dict[tuple[float, float], d
     - FAKE_WEATHER=true: synthetic series, no HTTP, no budget.
     - Otherwise: use the cache first, then fetch only the missing points from
       Open-Meteo in chunks of 100, after reserving them in our budget.
-    May raise RateLimited or UpstreamError.
+    May raise RateLimited or UpstreamError. In "auto" / "browser" mode it also
+    raises RateLimited (without any HTTP call) while server_blocked() is true.
     """
     points = unique_points(points)
 
@@ -232,6 +295,13 @@ def get_series(points: list[tuple[float, float]]) -> dict[tuple[float, float], d
             result[point] = series
 
     if missing:
+        # In "auto" / "browser" mode, a remembered 429 means: do not ask
+        # Open-Meteo again now (the caller falls back to the browser).
+        if settings.WEATHER_SOURCE != "server" and server_blocked():
+            raise RateLimited(
+                f"Weather service is busy. Try again in {RATE_LIMIT_RETRY_AFTER_S} s.",
+                retry_after_s=RATE_LIMIT_RETRY_AFTER_S,
+            )
         # Check the budget BEFORE any HTTP call.
         reserve_budget(len(missing))
         for start in range(0, len(missing), CHUNK_SIZE):

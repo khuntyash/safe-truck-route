@@ -4,6 +4,10 @@
   routes and a series_for(points) function. The app passes weather.get_series;
   the sample-plan script and the tests pass fake weather.
 - build_plan() does the network part (TomTom), then calls assemble_plan().
+- Browser weather fallback: when the server cannot download the forecast,
+  weather_request_for() says which points and hours the browser must download
+  (the API answers 409 WEATHER_NEEDED). The browser sends the same plan again
+  with the forecast, and browser_series_for() turns it into normal series.
 
 The output JSON is described in README section 2 and docs/risk-logic.md;
 frontend/src/types.ts has the same shape in TypeScript.
@@ -18,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
 
-from planner.errors import PlanValidationError, RateLimited, UpstreamError
+from planner.errors import PlanValidationError, RateLimited, UpstreamError, WeatherNeeded
 
 from . import alternatives, heatmap, tomtom, weather
 from .checkpoints import rest_seconds, sample_checkpoints
@@ -34,7 +38,7 @@ from .risk import (
     route_stats,
     segment_miles,
 )
-from .timeutil import iso_utc
+from .timeutil import ISO_UTC_FORMAT, SECONDS_PER_HOUR, iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +79,11 @@ HEATMAP_BIGGER_CELLS_WARNING = "Heatmap uses bigger cells, because the weather l
 HEATMAP_UPSTREAM_WARNING = "Heatmap skipped because the weather service did not answer."
 
 LB_TO_KG = 0.45359237
+
+# Where the weather of a plan came from (the "weather_source" field).
+WEATHER_FROM_SERVER = "server"
+WEATHER_FROM_BROWSER = "browser"
+WEATHER_SYNTHETIC = "synthetic"
 
 # Rounding of output numbers. Every distance (mile, segment_miles, distance_mi)
 # has 1 decimal. Route stats are summed
@@ -292,7 +301,8 @@ def assemble_plan(
 
     req keys: origin, destination ({label, lat, lon}), departure_utc (aware),
     depart_now, load_lb, interval_miles, vehicle_weight_kg, assumed_tare_kg,
-    synthetic_weather.
+    synthetic_weather, and optional weather_source ("server", "browser" or
+    "synthetic"; without it: "synthetic" when synthetic_weather is true, else "server").
     routes: parsed TomTom routes with "source" and "via", in TomTom order with
     fallback routes last. They get ids 0, 1, 2 and labels Route A, B, C.
 
@@ -395,6 +405,8 @@ def assemble_plan(
     logger.info("Plan: heatmap done in %.2f s", time.monotonic() - started)
 
     # Step 7: the response.
+    synthetic = bool(req.get("synthetic_weather", False))
+    default_source = WEATHER_SYNTHETIC if synthetic else WEATHER_FROM_SERVER
     return {
         "request": {
             "origin": _place(req["origin"]),
@@ -407,7 +419,8 @@ def assemble_plan(
             "assumed_tare_kg": req["assumed_tare_kg"],
         },
         "generated_at": iso_utc(now_utc),
-        "synthetic_weather": bool(req.get("synthetic_weather", False)),
+        "synthetic_weather": synthetic,
+        "weather_source": req.get("weather_source", default_source),
         "recommendation": recommendation,
         "warnings": all_warnings,
         "routes": route_outputs,
@@ -417,6 +430,146 @@ def assemble_plan(
 
 def _place(place: dict) -> dict:
     return {"label": place["label"], "lat": place["lat"], "lon": place["lon"]}
+
+
+# ---------------------------------------------------------------------------
+# Browser weather fallback
+# ---------------------------------------------------------------------------
+
+# The browser downloads 1 hour more before and 2 hours more after the hours we
+# need. Why: the browser sends the plan again a few seconds later, so "now"
+# (the heatmap start, or the departure for "depart now") can move into the next hour.
+WINDOW_MARGIN_BEFORE_S = 1 * SECONDS_PER_HOUR
+WINDOW_MARGIN_AFTER_S = 2 * SECONDS_PER_HOUR
+BROWSER_POINT_DECIMALS = 4  # same as geo.SNAP_DECIMALS: lattice and cell points have 4 decimals
+WEATHER_VARIABLES = ("wind", "gust", "rain", "showers", "snow")
+
+
+def _ceil_to_hour(unix: int) -> int:
+    """Unix seconds rounded up to the full hour."""
+    return -(-int(unix) // SECONDS_PER_HOUR) * SECONDS_PER_HOUR
+
+
+def _unix_from_iso(text: str) -> int:
+    """Turn "2026-12-01T14:00:00Z" into unix seconds."""
+    moment = datetime.strptime(text, ISO_UTC_FORMAT).replace(tzinfo=timezone.utc)
+    return int(moment.timestamp())
+
+
+def _record_points_dry_run(req: dict, routes: list[dict], now_utc: datetime) -> tuple[list[Point], dict]:
+    """Run assemble_plan once without weather, and record every point it asks for.
+
+    The recording series_for returns {} (no data for any point), so nothing
+    raises and the heatmap keeps its finest cells. Returns (the unique points
+    in the order they were asked: checkpoint points first, then the heatmap
+    cells; the plan JSON of this dry run).
+    """
+    asked: list[Point] = []
+
+    def recording_series_for(points: list[Point]) -> dict[Point, dict]:
+        asked.extend(points)
+        return {}
+
+    dry_plan = assemble_plan(req, routes, recording_series_for, now_utc)
+    return unique_points(asked), dry_plan
+
+
+def weather_hours_window(dry_plan: dict, departure: datetime, now_utc: datetime) -> tuple[int, int]:
+    """Return (start_unix, hours): the forecast hours that the plan looks up.
+
+    From the earliest to the latest moment we need (the 49 heatmap hours and
+    every checkpoint ETA), plus the margins above, and kept inside the hours
+    that Open-Meteo returns (yesterday 00:00 UTC + 264 hours).
+    """
+    departure_unix = _whole_second(departure).timestamp()
+    heatmap_start, _starts_at = heatmap.window_start(now_utc.timestamp(), departure_unix)
+    first = heatmap_start
+    last = heatmap_start + (heatmap.HOURS - 1) * SECONDS_PER_HOUR
+
+    # The second request runs a little later. For a departure 49-50 hours ahead,
+    # the heatmap can then start "now" instead of at the departure (48 hours
+    # earlier). So we also cover the heatmap start of a "now" one hour later.
+    # (Its end is already covered by the margin after.)
+    later = now_utc + timedelta(seconds=WINDOW_MARGIN_BEFORE_S)
+    later_start, _starts_at = heatmap.window_start(later.timestamp(), departure_unix)
+    first = min(first, later_start)
+
+    for route in dry_plan["routes"]:
+        for cp in route["checkpoints"]:
+            eta = _unix_from_iso(cp["eta_iso"])
+            first = min(first, eta)
+            last = max(last, eta)
+
+    start = heatmap.floor_to_hour(first) - WINDOW_MARGIN_BEFORE_S
+    end = _ceil_to_hour(last) + WINDOW_MARGIN_AFTER_S
+
+    # The same hours as weather.get_series: from yesterday 00:00 UTC, 264 hours.
+    now_unix = int(now_utc.timestamp())
+    today_start = now_unix - now_unix % weather.SECONDS_PER_DAY
+    series_start = today_start - weather.PAST_DAYS * weather.SECONDS_PER_DAY
+    series_end = series_start + weather.SERIES_HOURS * SECONDS_PER_HOUR
+    start = max(start, series_start)
+    end = min(end, series_end)
+    if end <= start:  # cannot happen for a valid departure; keep at least one hour
+        end = start + SECONDS_PER_HOUR
+    return start, (end - start) // SECONDS_PER_HOUR
+
+
+def weather_request_for(req: dict, routes: list[dict], now_utc: datetime) -> dict:
+    """The "weather_request" of a WEATHER_NEEDED answer: what the browser must download.
+
+    {"points": [[lat, lon], ...], "start_unix": ..., "hours": ...,
+     "open_meteo": {"url": ..., "params": ..., "chunk_size": 100}}
+    The server still decides everything (points, hours, risk). The browser only
+    downloads the raw forecast, with the same request the server would make.
+    May raise PlanValidationError (too many weather points), like assemble_plan.
+    """
+    points, dry_plan = _record_points_dry_run(req, routes, now_utc)
+    start_unix, hours = weather_hours_window(dry_plan, req["departure_utc"], now_utc)
+    return {
+        "points": [[lat, lon] for lat, lon in points],
+        "start_unix": start_unix,
+        "hours": hours,
+        "open_meteo": {
+            "url": weather.FORECAST_URL,
+            "params": dict(weather.QUERY_PARAMS),
+            "chunk_size": weather.CHUNK_SIZE,
+        },
+    }
+
+
+def _point_key(lat: float, lon: float) -> Point:
+    """The dictionary key of a weather point: (lat, lon) rounded to 4 decimals."""
+    return (round(lat, BROWSER_POINT_DECIMALS), round(lon, BROWSER_POINT_DECIMALS))
+
+
+def browser_series_for(weather_payload: dict) -> SeriesFor:
+    """A series_for(points) function that reads the weather the browser sent.
+
+    weather_payload is the validated "weather" field of the plan request:
+    {"start_unix", "hours", "points", "wind", "gust", "rain", "showers", "snow"}.
+    A point the browser did not send is simply missing from the answer, so its
+    checkpoints and cells show "No data" (never Low). Nothing is cached.
+    """
+    start_unix = weather_payload["start_unix"]
+    times = [start_unix + i * SECONDS_PER_HOUR for i in range(weather_payload["hours"])]
+
+    series_by_key: dict[Point, dict] = {}
+    for index, (lat, lon) in enumerate(weather_payload["points"]):
+        series = {"times": times}
+        for name in WEATHER_VARIABLES:
+            series[name] = weather_payload[name][index]
+        series_by_key[_point_key(lat, lon)] = series
+
+    def series_for(points: list[Point]) -> dict[Point, dict]:
+        result: dict[Point, dict] = {}
+        for point in points:
+            series = series_by_key.get(_point_key(point[0], point[1]))
+            if series is not None:
+                result[point] = series
+        return result
+
+    return series_for
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +586,16 @@ def build_plan(validated: dict) -> dict:
     """Route with TomTom (+ via-waypoint fallback), then assemble the plan with real weather.
 
     validated is PlanRequestSerializer.validated_data. May raise NoRoute,
-    RateLimited, UpstreamError or PlanValidationError.
+    RateLimited, UpstreamError, PlanValidationError or WeatherNeeded.
+
+    Where the weather comes from (settings.WEATHER_SOURCE):
+    - FAKE_WEATHER=true: synthetic weather, always.
+    - The request has "weather" (and the mode is not "server"): the browser's weather.
+    - "browser" mode, or "auto" while the server is blocked: WeatherNeeded at once.
+    - Otherwise the server downloads it. In "auto" mode a RateLimited or
+      UpstreamError of the checkpoint weather becomes WeatherNeeded, and so
+      does a plan without a heatmap because Open-Meteo blocked the server
+      (429) while it fetched the heatmap cells.
     """
     now = datetime.now(timezone.utc)
     tare_kg = settings.ASSUMED_TARE_KG
@@ -462,7 +624,49 @@ def build_plan(validated: dict) -> dict:
         "assumed_tare_kg": tare_kg,
         "synthetic_weather": settings.FAKE_WEATHER,
     }
+    mode = settings.WEATHER_SOURCE
+    browser_weather = validated.get("weather")
+
+    if settings.FAKE_WEATHER:
+        req["weather_source"] = WEATHER_SYNTHETIC
+        series_for = weather.get_series  # it returns synthetic series
+    elif browser_weather is not None and mode != "server":
+        req["weather_source"] = WEATHER_FROM_BROWSER
+        series_for = browser_series_for(browser_weather)
+    elif mode == "browser" or (mode == "auto" and weather.server_blocked()):
+        raise _weather_needed(req, routes, now)
+    else:
+        req["weather_source"] = WEATHER_FROM_SERVER
+        series_for = weather.get_series
+
     started = time.monotonic()
-    plan = assemble_plan(req, routes, weather.get_series, now)
+    try:
+        plan = assemble_plan(req, routes, series_for, now)
+    except (RateLimited, UpstreamError):
+        # Only the checkpoint weather can raise these here (the heatmap catches its own).
+        if mode == "auto" and req["weather_source"] == WEATHER_FROM_SERVER:
+            raise _weather_needed(req, routes, now) from None
+        raise
+
+    # The checkpoint weather worked (for example from the cache), but Open-Meteo
+    # refused the heatmap cells (429), so the plan has no heatmap. In "auto" mode
+    # the browser can download all of it instead, so the user gets a full plan.
+    if (
+        mode == "auto"
+        and req["weather_source"] == WEATHER_FROM_SERVER
+        and plan["heatmap"] is None
+        and weather.server_blocked()
+    ):
+        raise _weather_needed(req, routes, now)
     logger.info("Plan: weather, risk and heatmap done in %.2f s", time.monotonic() - started)
     return plan
+
+
+def _weather_needed(req: dict, routes: list[dict], now: datetime) -> WeatherNeeded:
+    """The WeatherNeeded error that asks the browser to download the forecast."""
+    weather_request = weather_request_for(req, routes, now)
+    logger.info(
+        "Plan: asking the browser for the weather (%d points, %d hours)",
+        len(weather_request["points"]), weather_request["hours"],
+    )
+    return WeatherNeeded(weather_request)

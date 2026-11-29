@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from django.core.cache import cache
 from django.core.cache.backends.filebased import FileBasedCache
 from django.test import override_settings
 
@@ -449,7 +450,8 @@ def test_empty_point_list_makes_no_call(no_real_http):
 # -----------------------------------------------------------------------------
 
 
-def test_429_twice_raises_rate_limited(no_real_http, fake_time):
+def test_429_twice_raises_rate_limited_in_server_mode(settings, no_real_http, fake_time):
+    settings.WEATHER_SOURCE = "server"
     no_real_http.reply = lambda params: FakeResponse(429)
     with pytest.raises(RateLimited) as error:
         weather.get_series([(32.75, -96.75)])
@@ -458,7 +460,8 @@ def test_429_twice_raises_rate_limited(no_real_http, fake_time):
     assert fake_time.sleeps == [2]
 
 
-def test_429_then_200_succeeds(no_real_http, fake_time):
+def test_429_then_200_succeeds_in_server_mode(settings, no_real_http, fake_time):
+    settings.WEATHER_SOURCE = "server"
     replies = [FakeResponse(429), FakeResponse(200, open_meteo_result())]
     no_real_http.reply = lambda params: replies.pop(0)
 
@@ -467,6 +470,155 @@ def test_429_then_200_succeeds(no_real_http, fake_time):
     assert (32.75, -96.75) in result
     assert len(no_real_http.calls) == 2
     assert fake_time.sleeps == [2]
+
+
+DAILY_REASON = "Daily API request limit exceeded. Please try again tomorrow."
+MINUTE_REASON = "Minutely API request limit exceeded. Please try again in one minute."
+
+
+class RecordingCache:
+    """A tiny dict cache that remembers the timeout of every set() (replaces weather.cache)."""
+
+    def __init__(self):
+        self.values = {}
+        self.timeouts = {}
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+    def set(self, key, value, timeout=None):
+        self.values[key] = value
+        self.timeouts[key] = timeout
+
+    def get_many(self, keys):
+        return {key: self.values[key] for key in keys if key in self.values}
+
+    def set_many(self, mapping, timeout=None):
+        for key, value in mapping.items():
+            self.set(key, value, timeout)
+
+
+@pytest.fixture
+def no_sleep_time(fake_time):
+    """The fake clock, but sleeping makes the test fail."""
+
+    def fail_sleep(seconds):
+        raise AssertionError("weather.py must not sleep in auto / browser mode")
+
+    fake_time.sleep = fail_sleep
+    return fake_time
+
+
+@pytest.mark.parametrize("mode", ["auto", "browser"])
+def test_daily_429_blocks_until_midnight_without_retry(monkeypatch, settings, no_real_http, no_sleep_time, mode):
+    settings.WEATHER_SOURCE = mode
+    recording = RecordingCache()
+    monkeypatch.setattr(weather, "cache", recording)
+    no_real_http.reply = lambda params: FakeResponse(429, {"reason": DAILY_REASON, "error": True})
+
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+
+    assert len(no_real_http.calls) == 1  # no retry
+    now = int(no_sleep_time.now)
+    seconds_to_midnight = 86400 - now % 86400
+    assert recording.timeouts[weather.BLOCKED_CACHE_KEY] == seconds_to_midnight + 60
+    assert weather.server_blocked() is True
+
+
+def test_minute_429_blocks_for_60_seconds(monkeypatch, settings, no_real_http, no_sleep_time):
+    settings.WEATHER_SOURCE = "auto"
+    recording = RecordingCache()
+    monkeypatch.setattr(weather, "cache", recording)
+    no_real_http.reply = lambda params: FakeResponse(429, {"reason": MINUTE_REASON, "error": True})
+
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+    assert recording.timeouts[weather.BLOCKED_CACHE_KEY] == 60
+
+
+@pytest.mark.parametrize("payload", [None, "not an object", {"error": True}, {"reason": 42}])
+def test_429_without_a_readable_reason_blocks_for_60_seconds(monkeypatch, settings, no_real_http, no_sleep_time, payload):
+    settings.WEATHER_SOURCE = "auto"
+    recording = RecordingCache()
+    monkeypatch.setattr(weather, "cache", recording)
+    no_real_http.reply = lambda params: FakeResponse(429, payload)
+
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+    assert recording.timeouts[weather.BLOCKED_CACHE_KEY] == 60
+
+
+def test_429_with_bad_json_blocks_for_60_seconds(settings, no_real_http, no_sleep_time):
+    settings.WEATHER_SOURCE = "auto"
+    no_real_http.reply = lambda params: FakeResponse(429, bad_json=True)
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+    assert weather.server_blocked() is True
+
+
+def test_server_mode_429_also_remembers_the_block_and_retries_once(settings, no_real_http, fake_time):
+    settings.WEATHER_SOURCE = "server"
+    no_real_http.reply = lambda params: FakeResponse(429, {"reason": DAILY_REASON, "error": True})
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+    assert len(no_real_http.calls) == 2
+    assert fake_time.sleeps == [2]
+    assert weather.server_blocked() is True
+
+
+def test_block_seconds():
+    midnight = 1_795_910_400  # 2026-11-29 00:00 UTC
+    assert weather.block_seconds(DAILY_REASON, midnight + 3600) == 23 * 3600 + 60
+    assert weather.block_seconds(DAILY_REASON, midnight) == 86400 + 60
+    assert weather.block_seconds(MINUTE_REASON, midnight) == 60
+    assert weather.block_seconds("", midnight) == 60
+
+
+def test_429_logs_one_warning_with_the_reason_and_no_url(settings, no_real_http, no_sleep_time, caplog):
+    settings.WEATHER_SOURCE = "auto"
+    no_real_http.reply = lambda params: FakeResponse(429, {"reason": DAILY_REASON, "error": True})
+    with caplog.at_level("WARNING", logger="planner.services.weather"):
+        with pytest.raises(RateLimited):
+            weather.get_series([(32.75, -96.75)])
+    warnings = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert DAILY_REASON in warnings[0].getMessage()
+    assert "open-meteo.com" not in caplog.text
+    assert "latitude" not in caplog.text
+
+
+def test_server_blocked_is_false_without_a_429():
+    assert weather.server_blocked() is False
+
+
+@pytest.mark.parametrize("mode", ["auto", "browser"])
+def test_blocked_server_makes_no_http_call_in_auto_and_browser_mode(settings, no_real_http, mode):
+    settings.WEATHER_SOURCE = mode
+    cache.set(weather.BLOCKED_CACHE_KEY, DAILY_REASON, timeout=600)
+    with pytest.raises(RateLimited):
+        weather.get_series([(32.75, -96.75)])
+    assert no_real_http.calls == []
+
+
+def test_blocked_server_still_serves_cached_points(settings, no_real_http):
+    settings.WEATHER_SOURCE = "auto"
+    no_real_http.reply = reply_with_one_result_per_point
+    weather.get_series([(32.75, -96.75)])
+    cache.set(weather.BLOCKED_CACHE_KEY, DAILY_REASON, timeout=600)
+
+    result = weather.get_series([(32.75, -96.75)])
+
+    assert (32.75, -96.75) in result
+    assert len(no_real_http.calls) == 1
+
+
+def test_blocked_server_still_calls_open_meteo_in_server_mode(settings, no_real_http):
+    settings.WEATHER_SOURCE = "server"
+    cache.set(weather.BLOCKED_CACHE_KEY, DAILY_REASON, timeout=600)
+    no_real_http.reply = reply_with_one_result_per_point
+    assert (32.75, -96.75) in weather.get_series([(32.75, -96.75)])
+    assert len(no_real_http.calls) == 1
 
 
 def test_connection_error_raises_upstream_error_without_url(no_real_http, caplog):

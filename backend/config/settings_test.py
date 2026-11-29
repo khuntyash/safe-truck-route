@@ -14,3 +14,5 @@ CACHES = {
 }
 TOMTOM_API_KEY = "test-key-not-real"
 FAKE_WEATHER = False
+# Fixed here, so a WEATHER_SOURCE line in the local .env never changes the tests.
+WEATHER_SOURCE = "auto"

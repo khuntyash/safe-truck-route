@@ -213,8 +213,10 @@ def test_plan_returns_200_with_all_contract_fields(routes_fake, weather_fake):
     body = response.json()
 
     assert set(body) == {
-        "request", "generated_at", "synthetic_weather", "recommendation", "warnings", "routes", "heatmap",
+        "request", "generated_at", "synthetic_weather", "weather_source", "recommendation", "warnings",
+        "routes", "heatmap",
     }
+    assert body["weather_source"] == "server"
     request = body["request"]
     assert set(request) == {
         "origin", "destination", "departure_iso", "depart_now", "load_lb", "interval_miles",
@@ -405,9 +407,9 @@ def test_too_many_weather_points_is_400_on_interval(monkeypatch, routes_fake, we
 # ---------------------------------------------------------------------------
 
 
-def test_sixth_plan_in_a_minute_is_429(routes_fake, weather_fake):
+def test_eleventh_plan_in_a_minute_is_429(routes_fake, weather_fake):
     client = Client()
-    for _ in range(5):
+    for _ in range(10):
         assert post_plan(client, plan_body()).status_code == 200
     response = post_plan(client, plan_body())
     error = assert_error(response, 429, "RATE_LIMITED")
@@ -416,7 +418,9 @@ def test_sixth_plan_in_a_minute_is_429(routes_fake, weather_fake):
     assert response["Retry-After"] == str(error["retry_after_s"])
 
 
-def test_weather_rate_limited_is_503(monkeypatch, routes_fake):
+def test_weather_rate_limited_is_503_in_server_mode(settings, monkeypatch, routes_fake):
+    settings.WEATHER_SOURCE = "server"
+
     def busy(points):
         raise RateLimited("Weather service is busy. Try again in 37 s.", retry_after_s=37)
 
@@ -425,7 +429,9 @@ def test_weather_rate_limited_is_503(monkeypatch, routes_fake):
     assert error["retry_after_s"] == 37
 
 
-def test_weather_upstream_error_is_502(monkeypatch, routes_fake):
+def test_weather_upstream_error_is_502_in_server_mode(settings, monkeypatch, routes_fake):
+    settings.WEATHER_SOURCE = "server"
+
     def down(points):
         raise UpstreamError("Weather service request failed (timeout or network error).")
 

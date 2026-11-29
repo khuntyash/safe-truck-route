@@ -138,10 +138,19 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "UNAUTHENTICATED_USER": None,
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    # SafeJSONParser: very deeply nested JSON is a 400, not a 500 (planner/parsers.py).
+    # The other two are DRF's default form parsers.
+    "DEFAULT_PARSER_CLASSES": [
+        "planner.parsers.SafeJSONParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
+    ],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     # Place search waits 400 ms after the last key press, so 30 per minute is plenty
     # for a person and keeps one visitor from using up the TomTom quota.
-    "DEFAULT_THROTTLE_RATES": {"plan": "5/min", "geocode": "30/min"},
+    # A plan can cost 2 requests (WEATHER_NEEDED, then the same plan with the
+    # browser's weather), so 10 plans per minute means about 5 real plans.
+    "DEFAULT_THROTTLE_RATES": {"plan": "10/min", "geocode": "30/min"},
     "NUM_PROXIES": 1,
     "EXCEPTION_HANDLER": "planner.errors.exception_handler",
 }
@@ -150,6 +159,23 @@ REST_FRAMEWORK = {
 TOMTOM_API_KEY = env("TOMTOM_API_KEY", default="")
 ASSUMED_TARE_KG = env.int("ASSUMED_TARE_KG", default=15000)
 FAKE_WEATHER = env.bool("FAKE_WEATHER", default=False)
+
+# Who downloads the Open-Meteo forecast (FAKE_WEATHER=true always wins):
+# - "server":  only the server. Open-Meteo errors become 503 / 502 errors.
+# - "auto":    the server first. When Open-Meteo refuses (for example the daily
+#              limit of a shared hosting IP), the API answers 409 WEATHER_NEEDED
+#              and the visitor's browser downloads the forecast instead.
+# - "browser": always the browser (the server never calls Open-Meteo).
+WEATHER_SOURCE_CHOICES = ("server", "auto", "browser")
+WEATHER_SOURCE = env("WEATHER_SOURCE", default="auto").strip().lower()
+if WEATHER_SOURCE not in WEATHER_SOURCE_CHOICES:
+    raise ImproperlyConfigured("WEATHER_SOURCE must be server, auto or browser.")
+
+# The largest request body Django accepts. The default is 2.5 MB. A plan with
+# the browser's weather usually needs 51 hours, a few hundred KB (Dallas-Denver).
+# The most is a departure 47-50 hours ahead (about 100 hours); a very long trip
+# then reaches about 2-3 MB. So 6 MB leaves room. A bigger body gets HTTP 413.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
 
 LOGGING = {
     "version": 1,

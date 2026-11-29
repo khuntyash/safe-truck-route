@@ -14,6 +14,7 @@ What runs where:
   We do not build on PythonAnywhere: Node.js plus `node_modules` would use most of the free 512 MB disk.
 - The server only calls `api.tomtom.com` and `api.open-meteo.com`. Both are on PythonAnywhere's free allowlist
   (https://www.pythonanywhere.com/whitelist/). The browser loads map tiles from OpenFreeMap directly.
+  With `WEATHER_SOURCE=browser` (step 5) the browser also downloads the weather from `api.open-meteo.com` itself.
 
 Free plan limits that matter here: 1 web app at `YOURNAME.pythonanywhere.com`, 1 web worker (one request at a time),
 512 MB disk, 2 consoles, no SSH, no scheduled tasks, and the web app expires after 1 month unless you extend it.
@@ -109,12 +110,23 @@ TOMTOM_API_KEY=$TT
 ASSUMED_TARE_KG=15000
 CACHE_DIR=/home/$(whoami)/strc-cache
 FAKE_WEATHER=false
+WEATHER_SOURCE=browser
 EOF
 unset TT
 chmod 600 ~/safe-truck-route/.env
 ```
 
 EU account: change the `ALLOWED_HOSTS` line to `ALLOWED_HOSTS=$(whoami).eu.pythonanywhere.com`.
+
+Why `WEATHER_SOURCE=browser`: Open-Meteo's free limit is per IP address, and free PythonAnywhere accounts go out through a shared proxy. That IP is usually over Open-Meteo's daily limit already (it answers "Daily API request limit exceeded"). With `browser`, the server never calls Open-Meteo: it answers the page with the list of weather points and hours it needs, the visitor's browser downloads the forecast from Open-Meteo with its own IP, and the server then computes the risk, ranking and heatmap as usual. `auto` also works, but then each blocked period starts with one failed server call. See README, Decisions item 10.
+
+**Server `.env` made before this setting existed:** add the line once, then Reload the web app:
+
+```bash
+echo "WEATHER_SOURCE=browser" >> ~/safe-truck-route/.env
+```
+
+Run it only once (check with `grep WEATHER_SOURCE ~/safe-truck-route/.env`). Without the line the server uses `auto`. Allowed values are `server`, `auto` and `browser`; any other value stops Django at start-up.
 
 **5c.** Check the file without showing the key. The second command must print `1`:
 
@@ -206,12 +218,13 @@ copy `frontend/dist` into it, and with `DEBUG=False` the page and its files are 
 
 1. https://YOURNAME.pythonanywhere.com/api/health/ shows `{"ok":true}`.
 2. https://YOURNAME.pythonanywhere.com/ shows the map and the trip form.
-3. Make one plan in the page, for example Dallas, TX to Denver, CO. The first plan takes about 8 to 20 s (real TomTom and Open-Meteo calls). The same plan again takes about 1 s (cache).
+3. Make one plan in the page, for example Dallas, TX to Denver, CO. The first plan takes about 8 to 20 s (real TomTom and Open-Meteo calls). With `WEATHER_SOURCE=browser` the page shows "Downloading the weather forecast in your browser..." for a moment, and under the result a small grey note says the browser downloaded the weather. The routes come from the cache on the next plans; the browser's weather is not cached on the server, so it is downloaded again for each plan.
 4. Or from your computer:
    ```bash
    .venv/Scripts/python scripts/try_plan.py --base-url https://YOURNAME.pythonanywhere.com
    ```
-   Run it once before a demo to warm the cache.
+   With `WEATHER_SOURCE=browser` it prints "Weather: fetched by this script (server asked for it)": the script does the browser's job.
+   Run it once before a demo to warm the route cache.
 
 ## 9. Update later
 
@@ -279,7 +292,8 @@ There is no API for this button and new free accounts have no scheduled tasks, s
 | Page is white; JS files give 404 | The `/static/` mapping points to the wrong folder | Web tab > Static files: path must be `/home/YOURNAME/safe-truck-route/backend/staticfiles`; Reload. Test: `https://YOURNAME.pythonanywhere.com/static/favicon.svg` |
 | Plans fail with "TomTom request failed (timeout or network error)" or a weather network error | The free proxy blocked a host (`ProxyError ... Tunnel connection failed: 403 Forbidden`) or a network problem | Test in a Bash console: `curl -sS -o /dev/null -w "%{http_code}\n" "https://api.open-meteo.com/v1/forecast?latitude=40&longitude=-100&hourly=wind_speed_10m"` must print `200`. A 403 tunnel error means the host is not on the allowlist (check https://www.pythonanywhere.com/whitelist/) |
 | Error log: `TomTom routing failed with HTTP 403` (or 401); the page says routing is unavailable | The TomTom key in the server `.env` is wrong | Do step 5a and 5b again with the right key (it makes a new `SECRET_KEY`, which is fine), then Reload |
-| "Weather service is busy. Try again in N s" | Open-Meteo's free limit is per IP, and free PythonAnywhere accounts go out through a shared proxy | Wait and try again. Warm the cache with `try_plan.py` before a demo |
+| "Weather service is busy. Try again in N s" | Open-Meteo's free limit is per IP, and free PythonAnywhere accounts go out through a shared proxy, whose IP is usually over the daily limit | Set `WEATHER_SOURCE=browser` in the server `.env` (step 5, the `echo` line), then Reload. The browser then downloads the weather with the visitor's own IP |
+| "Could not download the weather forecast." / "The weather service limit is used up for your network too." | The browser fallback ran, but Open-Meteo refused the visitor's own network too | Try again later (a countdown is shown for the per-minute limit), or from another network |
 | The first plan is slow (8 to 20 s) and other requests wait | Real API calls, and the free plan has only 1 web worker (one request at a time) | Normal. Repeated plans come from the cache (about 1 s). Static files do not wait, because PythonAnywhere serves them |
 | Reload says the app was slow to start | Start-up took longer than 20 s, usually because of an error | Read the error log and the server log |
 | `Disk quota exceeded` (or error -122) | The 512 MB disk is full | Files tab shows the usage. Run `rm -rf ~/.cache/pip ~/strc-cache`, and deploy with `--prune` |
@@ -295,7 +309,7 @@ There is no API for this button and new free accounts have no scheduled tasks, s
   HTTPS redirects come from the **Force HTTPS** switch, not from Django. The `requests` library uses PythonAnywhere's proxy settings by itself.
 - **The cache folder** (`CACHE_DIR=/home/YOURNAME/strc-cache`) is not emptied by restarts, unlike `/tmp` on Render.
   Django's file cache deletes old entries itself (at most 20,000 files). You can delete the folder at any time.
-- **Render stays as a backup.** `render.yaml` and `build.sh` are unchanged; see README section 11.
+- **Render stays as a backup.** `render.yaml` and `build.sh` need no changes for PythonAnywhere; see README section 11.
   Both hosts can run at the same time.
 - **Secrets:** the TomTom key lives only in the server `.env` (mode 600) and your local `.env`.
   The PythonAnywhere API token lives only in your local `.env`. Neither is in the repo.

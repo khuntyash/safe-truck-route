@@ -119,7 +119,8 @@ def result():
 
 def test_top_level_and_request_echo(result):
     assert set(result) == {
-        "request", "generated_at", "synthetic_weather", "recommendation", "warnings", "routes", "heatmap",
+        "request", "generated_at", "synthetic_weather", "weather_source", "recommendation", "warnings",
+        "routes", "heatmap",
     }
     assert result["request"] == {
         "origin": {"label": "Dallas, TX", "lat": 32.7767, "lon": -96.797},
@@ -133,6 +134,7 @@ def test_top_level_and_request_echo(result):
     }
     assert result["generated_at"] == "2026-12-01T10:20:30Z"
     assert result["synthetic_weather"] is True
+    assert result["weather_source"] == "synthetic"  # req has no weather_source, so synthetic_weather decides
     assert result["warnings"] == [DETOUR_WARNING]
 
 

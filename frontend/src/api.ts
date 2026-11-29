@@ -6,6 +6,11 @@
 // - the server's own error JSON: {"error": {"code", "message", "retry_after_s"?, "field"?}}
 // - NETWORK: no answer at all (offline, server down)
 // - TIMEOUT: the server did not answer in time
+//
+// One code is handled here and never shown: WEATHER_NEEDED (HTTP 409). The
+// server says its shared weather quota is used up, so postPlan() downloads the
+// forecast in the browser (src/browserWeather.ts) and sends the plan again.
+import { fetchBrowserWeather } from './browserWeather'
 import type {
   ApiErrorBody,
   ApiErrorCode,
@@ -14,6 +19,7 @@ import type {
   HealthResponse,
   PlanRequest,
   PlanResponse,
+  WeatherRequest,
 } from './types'
 
 const PLAN_TIMEOUT_MS = 90_000 // a plan on a cold free server can take a long time
@@ -28,6 +34,7 @@ const SERVER_CODES: ApiErrorCode[] = [
   'INTERNAL',
   'NOT_FOUND',
   'BAD_REQUEST',
+  'WEATHER_NEEDED',
 ]
 
 // Each error gets its own number. React uses it as a key, so for example the
@@ -38,6 +45,8 @@ interface ApiErrorOptions {
   status?: number
   retryAfterS?: number
   field?: string
+  weatherRequest?: WeatherRequest | null
+  fromBrowser?: boolean
 }
 
 export class ApiError extends Error {
@@ -48,6 +57,13 @@ export class ApiError extends Error {
   readonly retryAfterS: number | null
   /** The request field that is wrong, e.g. "load_lb" (some VALIDATION_ERRORs only). */
   readonly field: string | null
+  /** What the browser must download (WEATHER_NEEDED only). */
+  readonly weatherRequest: WeatherRequest | null
+  /**
+   * True when the error happened in the browser's own weather download
+   * (open-meteo.com), not on our server. The banner then shows the message as it is.
+   */
+  readonly fromBrowser: boolean
   readonly id: number
 
   constructor(code: ApiErrorCode, message: string, options: ApiErrorOptions = {}) {
@@ -57,6 +73,8 @@ export class ApiError extends Error {
     this.status = options.status ?? null
     this.retryAfterS = options.retryAfterS ?? null
     this.field = options.field ?? null
+    this.weatherRequest = options.weatherRequest ?? null
+    this.fromBrowser = options.fromBrowser ?? false
     this.id = nextErrorId++
   }
 }
@@ -74,12 +92,32 @@ function isErrorBody(body: unknown): body is ApiErrorBody {
   return typeof error === 'object' && error !== null && typeof error.code === 'string' && typeof error.message === 'string'
 }
 
+/** True when the value looks like a WeatherRequest (we check the parts the browser uses). */
+function isWeatherRequest(value: unknown): value is WeatherRequest {
+  if (typeof value !== 'object' || value === null) return false
+  const request = value as WeatherRequest
+  const openMeteo = request.open_meteo
+  return (
+    Array.isArray(request.points) &&
+    request.points.every((point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) &&
+    Number.isInteger(request.start_unix) &&
+    Number.isInteger(request.hours) &&
+    typeof openMeteo === 'object' &&
+    openMeteo !== null &&
+    typeof openMeteo.url === 'string' &&
+    typeof openMeteo.params === 'object' &&
+    openMeteo.params !== null &&
+    Number.isInteger(openMeteo.chunk_size)
+  )
+}
+
 /** Build the ApiError for a non-200 answer. */
 function errorFromResponse(status: number, body: unknown): ApiError {
   if (isErrorBody(body)) {
-    const { code, message, retry_after_s, field } = body.error
+    const { code, message, retry_after_s, field, weather_request } = body.error
     const knownCode = SERVER_CODES.find((known) => known === code) ?? 'INTERNAL'
-    return new ApiError(knownCode, message, { status, retryAfterS: retry_after_s, field })
+    const weatherRequest = isWeatherRequest(weather_request) ? weather_request : null
+    return new ApiError(knownCode, message, { status, retryAfterS: retry_after_s, field, weatherRequest })
   }
   // No error JSON: the answer came from something in front of Django
   // (the dev proxy when Django is not running, or the host's gateway).
@@ -153,14 +191,60 @@ export async function getGeocode(query: string, signal?: AbortSignal): Promise<G
   return data.results
 }
 
-/** The full trip plan: routes, checkpoints, recommendation and heatmap. */
-export function postPlan(body: PlanRequest): Promise<PlanResponse> {
+/** What postPlan() is doing now: waiting for our server, or downloading the weather in the browser. */
+export type PlanStage = 'server' | 'browser_weather'
+
+/** One POST /api/plan/ request. */
+function sendPlan(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   const init: RequestInit = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }
-  return request<PlanResponse>('/api/plan/', init, PLAN_TIMEOUT_MS)
+  return request<PlanResponse>('/api/plan/', init, PLAN_TIMEOUT_MS, signal)
+}
+
+/**
+ * The full trip plan: routes, checkpoints, recommendation and heatmap.
+ *
+ * If the server answers WEATHER_NEEDED (its shared weather quota is used up),
+ * the browser downloads the forecast the server asked for and sends the same
+ * plan again with it. This happens at most once per call.
+ * `onProgress` tells the page which stage is running, so it can say so.
+ * `signal` cancels everything (a cancelled call throws the browser's AbortError).
+ */
+export async function postPlan(
+  body: PlanRequest,
+  onProgress?: (stage: PlanStage) => void,
+  signal?: AbortSignal,
+): Promise<PlanResponse> {
+  try {
+    return await sendPlan(body, signal)
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'WEATHER_NEEDED') throw error
+    if (!error.weatherRequest) {
+      throw new ApiError('INTERNAL', 'The server asked for weather data but did not say which.')
+    }
+
+    onProgress?.('browser_weather')
+    const weather = await fetchBrowserWeather(error.weatherRequest, signal ?? new AbortController().signal)
+    onProgress?.('server')
+    return await sendPlanWithWeather({ ...body, weather }, signal)
+  }
+}
+
+/** The second request, with the browser's weather. A second WEATHER_NEEDED is not answered again. */
+async function sendPlanWithWeather(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
+  try {
+    return await sendPlan(body, signal)
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'WEATHER_NEEDED') {
+      throw new ApiError('UPSTREAM_ERROR', 'The server could not use the weather your browser downloaded. Please try again.', {
+        status: error.status ?? undefined,
+      })
+    }
+    throw error
+  }
 }
 
 /** The trip form fields that the server can report an error for. */

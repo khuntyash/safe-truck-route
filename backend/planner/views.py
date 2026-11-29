@@ -2,7 +2,8 @@
 
 /api/health/   wake-up ping, never throttled.
 /api/geocode/  place search for the trip form (30 per minute per IP).
-/api/plan/     the full trip plan (5 per minute per IP).
+/api/plan/     the full trip plan (10 per minute per IP; a plan whose weather the
+               browser downloads costs 2 requests: 409 WEATHER_NEEDED, then the plan).
 
 Errors are turned into {"error": {...}} JSON by planner.errors.exception_handler.
 """
