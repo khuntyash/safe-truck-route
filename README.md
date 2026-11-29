@@ -2,7 +2,7 @@
 
 **Hosted app:** <HOSTED_URL> · **Walkthrough video:** <LOOM_URL>
 
-> Hosted on Render free tier: the first load can take about 60 s while the server wakes up. Please reload once.
+> If the app is hosted on Render's free tier, the first load can take about 60 s while the server wakes up. Please reload once. (The PythonAnywhere host does not sleep.)
 
 A React + Django take-home for Spotter AI.
 
@@ -30,8 +30,9 @@ You enter an origin, a destination, a departure time, a load weight and a checkp
         |  same origin, relative URLs: /api/health/, /api/geocode/, /api/plan/
         |  (no CORS, no keys in the browser)
         v
-  Django 5.2 + DRF on gunicorn (one Render free web service)
-  WhiteNoise serves the built React app from /static/; other non-API paths return index.html
+  Django 5.2 + DRF (one free PythonAnywhere web app; Render works too, with gunicorn)
+  The built React app is served from /static/ (PythonAnywhere static mapping or WhiteNoise);
+  other non-API paths return index.html
         |
         |-- GET  /api/health/   -> {"ok": true}  (called on page load to wake the server, never throttled)
         |-- GET  /api/geocode/  -> tomtom.geocode() --> TomTom Geocoding (US only, cached 24 h, 30/min per IP)
@@ -47,7 +48,7 @@ You enter an origin, a destination, a departure time, a load weight and a checkp
         |                 bigger cells if the weather budget is short)
         |            heatmap.build_grid()      (cells x 49 hours, same classify())
         v
-  Django cache (FileBasedCache in CACHE_DIR, shared by the gunicorn workers)
+  Django cache (FileBasedCache in CACHE_DIR, shared by all worker processes)
      - TomTom routes:   1 hour
      - Weather series:  per grid point and UTC date, 1 hour
      - Geocode results: 24 hours
@@ -151,7 +152,7 @@ Because the average is compared at 1 decimal, a route with a few more Moderate m
 | Weather | Open-Meteo | No key, many points in one GET, returns mph and inches directly, hourly data |
 | Map | MapLibre GL JS 6.19.0 + react-map-gl 8.1.3 | WebGL layers and feature-state, so the map stays smooth |
 | Basemap | OpenFreeMap (positron) | No key, no signup |
-| Hosting | Render free web service | One service: Django serves the API and, through WhiteNoise, the built React app. One URL, no CORS |
+| Hosting | PythonAnywhere free web app (Render free web service as a backup) | One app: Django serves the API and the built React app. One URL, no CORS. PythonAnywhere's free plan does not sleep and allows outbound calls to TomTom and Open-Meteo |
 
 Rejected:
 - OpenRouteService: alternative routes are capped at 100 km.
@@ -190,13 +191,13 @@ The UI is 40% of the grade, so the map is built to stay smooth:
 - **One request per plan.** Routes, checkpoints, risk and the heatmap for all 49 hours come back in one JSON. Route lines are simplified before sending (points at least 500 m apart, at most 2,000 per route) and coordinates have 5 decimals. The JSON is gzipped (a 10-mile Dallas-Denver plan is about 320 KB raw and about 60 KB gzipped).
 - **Caching:** routes 1 hour, weather 1 hour (per grid point, shared by all routes, intervals and slider hours), geocode 24 hours. The heatmap only fetches grid points that the checkpoints did not already fetch.
 - **Place search** waits 400 ms after the last key press and cancels the previous request.
-- **MapLibre is in its own JavaScript chunk.** It changes less often than our code. Vite puts a content hash in every JS and CSS file name, and WhiteNoise sends those files with "cache for a year, immutable", so the browser keeps MapLibre between visits and deploys.
+- **MapLibre is in its own JavaScript chunk.** It changes less often than our code. Vite puts a content hash in every JS and CSS file name, so a new deploy never reuses an old file name. On Render and on local `DEBUG=False` runs, WhiteNoise sends those files with "cache for a year, immutable", so the browser keeps MapLibre between visits and deploys. On PythonAnywhere the `/static/` mapping serves the files before Django sees the request, so they get PythonAnywhere's own default cache headers instead.
 - **Via-waypoint calls run one after another, on purpose.** The first candidate (the midpoint) was accepted on our real Dallas-Denver tests, so usually only 1 extra call is made. Parallel calls would always make 3 calls and use more of the TomTom quota for little gain.
-- **The server wakes early.** The page calls `/api/health/` on load, so a sleeping free server starts while you type.
+- **The server wakes early.** The page calls `/api/health/` on load, so a sleeping free server (Render) starts while you type.
 
 A real uncached plan from Dallas to Denver (real TomTom and Open-Meteo, 3 routes) took about 10.6 s, with 161 heatmap cells at 0.5 degree.
 
-Known limit: Django's file cache looks through its whole folder on every write, and a plan writes one entry per weather point (up to about 500). With a few hundred cache files this costs about 0.5 s of a 10 s plan. On Render the cache folder is in `/tmp`, which starts empty after each restart, so it stays small. A bigger app would use Redis.
+Known limit: Django's file cache looks through its whole folder on every write, and a plan writes one entry per weather point (up to about 500). With a few hundred cache files this costs about 0.5 s of a 10 s plan. On Render the cache folder is in `/tmp`, which starts empty after each restart, so it stays small. On PythonAnywhere the folder is kept across restarts; Django's file cache removes old entries itself (at most 20,000 files), and the folder can be deleted at any time. A bigger app would use Redis.
 
 ---
 
@@ -238,6 +239,7 @@ Open http://localhost:5173.
 - `scripts/try_plan.py`: posts a plan to the local or hosted app and prints a summary (`--base-url`, `--origin`, `--dest`, `--load`, `--interval`, `--depart`). Also useful to warm the cache before a demo.
 - `scripts/smoke_tomtom.py` and `scripts/smoke_openmeteo.py`: the day-1 checks of the real APIs. They save the test fixtures.
 - `scripts/make_sample_plan.py`: writes `frontend/src/dev/samplePlan.json`.
+- `scripts/deploy_pythonanywhere.py`: builds the React app, uploads it to PythonAnywhere and reloads the site (see section 11).
 
 ---
 
@@ -249,7 +251,7 @@ cd backend
 pytest -q                                # macOS / Linux, with the venv active
 ```
 
-**462 tests.** They make no network calls: TomTom and Open-Meteo are replaced by fakes or saved real responses, and the test settings use an in-memory cache and a fake key.
+**498 tests.** They make no network calls: TomTom and Open-Meteo are replaced by fakes or saved real responses, and the test settings use an in-memory cache and a fake key.
 
 | File | What it covers |
 |---|---|
@@ -266,6 +268,7 @@ pytest -q                                # macOS / Linux, with the venv active
 | `test_fake_weather.py` | The synthetic weather used in dev mode |
 | `test_log_filters.py` | `key=...` is masked in logs |
 | `test_purity.py` | The pure modules do not import Django or `requests` |
+| `test_deploy_script.py` | The PythonAnywhere deploy script: file list, server paths, URLs, prune, `--setup`, errors (401, 404, network), the token never printed, `--dry-run` makes no HTTP calls |
 
 Frontend checks (TypeScript strict build and ESLint; there are no frontend unit tests):
 ```bash
@@ -275,7 +278,21 @@ npm run build && npm run lint
 
 ---
 
-## 11. Deploy (Render Blueprint)
+## 11. Deploy
+
+### PythonAnywhere (main host: free, does not sleep)
+
+Step by step, with every command and Web tab click: **[docs/deploy-pythonanywhere.md](docs/deploy-pythonanywhere.md)**.
+
+In short:
+1. In a PythonAnywhere Bash console: `git clone`, make a Python 3.13 virtualenv, `pip install -r requirements.txt`, write the server `.env` (`DEBUG=False`, a new `SECRET_KEY`, `ALLOWED_HOSTS=<username>.pythonanywhere.com`, the TomTom key), `migrate`.
+2. On the Web tab: a manual-configuration web app, the virtualenv, the WSGI file from [`deploy/pythonanywhere_wsgi.py`](deploy/pythonanywhere_wsgi.py), the static mapping `/static/` -> `backend/staticfiles`, Force HTTPS. (`scripts/deploy_pythonanywhere.py --setup` can do this part through the API.)
+3. On your computer: `.venv/Scripts/python scripts/deploy_pythonanywhere.py` builds the React app, uploads `frontend/dist` into `backend/staticfiles` on the server, reloads the site and checks it. It reads `PA_USERNAME` and `PA_API_TOKEN` from the local `.env`.
+4. Updates: the same command; after backend changes, first `git pull` in a PythonAnywhere console.
+
+The free web app must be extended about once a month (Web tab > **Run until 1 month from today**), or it stops. Free limits: 1 web worker (one request at a time), 512 MB disk.
+
+### Render (backup)
 
 1. Push the repo to GitHub.
 2. In Render, choose **New > Blueprint** and pick the repo. Render reads `render.yaml`: one free Python web service. It builds with `bash build.sh` (build the React app, install Python packages, `collectstatic`, `migrate`) and starts gunicorn with 2 workers. The health check is `/api/health/`.
@@ -283,6 +300,8 @@ npm run build && npm run lint
 4. Set **`TOMTOM_API_KEY` in the Render dashboard only** (Render asks for it because it is `sync: false`). Never put the key in the repo.
 5. Deploy. The Render host name is added to `ALLOWED_HOSTS` automatically.
 6. Optional: warm the cache before a demo with `scripts/try_plan.py --base-url https://<your-app>.onrender.com`.
+
+Render's free tier sleeps after about 15 minutes without traffic, so the first load after a pause can take about 60 s.
 
 **Local production-like run** (`DEBUG=False`): after every `npm run build`, run `python manage.py collectstatic --no-input` and restart the server. WhiteNoise only knows the files that were in `backend/staticfiles` when the server started, and the page is read from there too.
 
@@ -324,8 +343,12 @@ npm run build && npm run lint
 │   │   └── main.tsx
 │   └── package.json, vite.config.ts
 ├── docs/
-│   └── risk-logic.md            the risk rules, ranking and test tables
-├── scripts/                     try_plan.py, smoke_tomtom.py, smoke_openmeteo.py, make_sample_plan.py
+│   ├── risk-logic.md            the risk rules, ranking and test tables
+│   └── deploy-pythonanywhere.md the PythonAnywhere deploy guide
+├── deploy/
+│   └── pythonanywhere_wsgi.py   WSGI file template for PythonAnywhere
+├── scripts/                     try_plan.py, smoke_tomtom.py, smoke_openmeteo.py, make_sample_plan.py,
+│                                deploy_pythonanywhere.py
 ├── build.sh, render.yaml        Render build and Blueprint
 ├── requirements.txt, requirements-dev.txt, .python-version
 └── .env.example                 settings template (no real keys)
