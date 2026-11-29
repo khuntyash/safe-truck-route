@@ -1,0 +1,1369 @@
+/* Layout and component styles. Tokens (colors, spacing, radius) are in index.css. */
+
+/* ---------- Layout: panel on the left, map fills the rest ---------- */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--panel-width) minmax(0, 1fr);
+  height: 100%;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-5) var(--space-6);
+  overflow-y: auto; /* the panel scrolls on its own, the map stays put */
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.map-area {
+  position: relative; /* the legend, slider and tooltip float over the map */
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  /* Lets the CSS below ask "how wide is the map?" (see the end of this file). */
+  container: map-area / inline-size;
+}
+
+/* ---------- Panel header ---------- */
+
+.panel__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.panel__logo {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+}
+
+.panel__header h1 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.panel__header p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+
+.button--secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.button--secondary:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.link-button {
+  margin-left: auto;
+  padding: var(--space-1);
+  border: none;
+  background: none;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.dev-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+/* ---------- Trip summary ---------- */
+
+.trip-summary {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+}
+
+.trip-summary__places {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.trip-summary__arrow {
+  color: var(--text-subtle);
+}
+
+.trip-summary__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* ---------- Banners ---------- */
+
+.banners {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* When empty, the live region stays in the page (screen readers may skip messages
+   added to a region that was display:none), but takes no space: the negative
+   margin cancels the panel's gap above it. */
+.banners:empty {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.previous-plan-note {
+  margin: 0 0 calc(-1 * var(--space-2));
+  font-size: 12.5px;
+}
+
+.banner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px var(--space-3);
+  border: 1px solid;
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.banner ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 18px;
+}
+
+.banner--ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+
+.banner--caution {
+  background: var(--caution-bg);
+  border-color: var(--caution-border);
+  color: var(--caution-text);
+}
+
+.banner--danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.banner--synthetic {
+  background: var(--synthetic-bg);
+  border-color: var(--synthetic-border);
+  color: var(--synthetic-text);
+}
+
+.banner strong {
+  font-weight: 650;
+}
+
+/* ---------- Route cards ---------- */
+
+.route-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 14px var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms, box-shadow 120ms;
+}
+
+.route-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.route-card--selected,
+.route-card--selected:hover {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.15);
+}
+
+.route-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.route-card__name {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.route-card__rank {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.route-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.route-chip--small {
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+
+.badge {
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.badge--recommended {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.route-card__reason {
+  display: block;
+  padding: var(--space-2) 10px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 13px;
+  color: #374151;
+}
+
+.route-card__metrics {
+  display: grid;
+  grid-template-columns: 0.8fr 1fr 1.4fr;
+  gap: var(--space-2);
+}
+
+.metric__label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.metric__value {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric__note {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.risk-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.risk-bar__part {
+  min-width: 2px;
+  height: 100%;
+}
+
+.route-card__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat__label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.stat__value {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat--zero .stat__value {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.route-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.route-card__foot strong {
+  color: var(--text);
+}
+
+.risk-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* ---------- Empty and loading states ---------- */
+
+.empty-state {
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+}
+
+.empty-state h2 {
+  margin-bottom: var(--space-1);
+  font-size: 15px;
+  color: var(--text);
+}
+
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skeleton-card {
+  height: 180px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, #f1f2f4 25%, #e7e9ec 50%, #f1f2f4 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------- Cards that float over the map ---------- */
+
+.map-card {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface); /* opaque: map labels do not show through */
+  box-shadow: var(--shadow);
+}
+
+/* Legend (top left) */
+
+.legend {
+  top: var(--space-3);
+  left: var(--space-3);
+  width: 216px;
+  padding: 10px var(--space-3);
+  font-size: 12px;
+}
+
+.legend summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.legend__list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend__list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend__list--lines {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+/* The three route color chips take a whole row. */
+.legend__list li.legend__routes {
+  grid-column: 1 / -1;
+  gap: 4px;
+}
+
+.legend__line {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.legend__line--dashed {
+  background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px);
+}
+
+.legend__endpoint {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.legend__endpoint--origin {
+  border: 3px solid var(--navy);
+  background: #fff;
+}
+
+.legend__endpoint--destination {
+  border: 2px solid #fff;
+  background: var(--navy);
+  box-shadow: 0 0 0 1px var(--navy);
+}
+
+.legend__note {
+  margin-top: var(--space-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* Time slider (bottom center) */
+
+.slider-card {
+  bottom: 36px; /* above the map attribution */
+  left: 50%;
+  width: min(560px, calc(100% - 24px));
+  padding: var(--space-3) var(--space-4) 10px;
+  transform: translateX(-50%);
+}
+
+.slider-card--empty {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.slider-card__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.play-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.play-button:hover {
+  background: #1a5fd0;
+}
+
+.play-button svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.slider-card__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.slider-card__title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.slider-card__note {
+  margin: var(--space-1) 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.slider-card__label {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The range input. --thumb-size is also used to line up the marks with the thumb. */
+.slider {
+  --thumb-size: 18px;
+  --track-height: 6px;
+  position: relative;
+  margin-top: 22px; /* room for the "Departure" mark above the track */
+}
+
+.slider input[type='range'] {
+  position: relative;
+  z-index: 1; /* the thumb is drawn over the departure tick */
+  display: block;
+  width: 100%;
+  height: var(--thumb-size);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.slider input[type='range']:focus-visible {
+  outline: none;
+}
+
+.slider input[type='range']::-webkit-slider-runnable-track {
+  height: var(--track-height);
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.slider input[type='range']::-webkit-slider-thumb {
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  margin-top: calc((var(--track-height) - var(--thumb-size)) / 2);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.25);
+  -webkit-appearance: none;
+}
+
+.slider input[type='range']::-moz-range-track {
+  height: var(--track-height);
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.slider input[type='range']::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.25);
+}
+
+.slider input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(31, 111, 235, 0.3);
+}
+
+.slider input[type='range']:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px rgba(31, 111, 235, 0.3);
+}
+
+/* "Departure" label with a small tick down to the track. */
+.slider__departure {
+  position: absolute;
+  bottom: 100%;
+  padding-bottom: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--navy);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.slider__departure::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: 2px;
+  height: 12px; /* reaches down to the top of the track */
+  margin-top: -6px;
+  border-radius: 1px;
+  background: var(--navy);
+}
+
+.slider__departure--center {
+  transform: translateX(-50%);
+}
+
+.slider__departure--center::after {
+  left: calc(50% - 1px);
+}
+
+.slider__departure--start {
+  transform: translateX(-1px);
+}
+
+.slider__departure--start::after {
+  left: 0;
+}
+
+.slider__departure--end {
+  transform: translateX(calc(-100% + 1px));
+}
+
+.slider__departure--end::after {
+  right: 0;
+}
+
+.slider__scale {
+  position: relative;
+  height: 14px;
+  margin-top: 2px;
+}
+
+.slider__scale span {
+  position: absolute;
+  font-size: 10.5px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.slider__scale span:first-child {
+  transform: translateX(calc(var(--thumb-size) / -2));
+}
+
+.slider__scale span:last-child {
+  transform: translateX(calc(-100% + var(--thumb-size) / 2));
+}
+
+/* Heatmap hover tooltip. Moved with transform (cheap, no layout). */
+.cell-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 230px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--text-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.cell-tooltip[hidden] {
+  display: none;
+}
+
+.cell-tooltip span {
+  color: var(--text-muted);
+}
+
+/* ---------- Checkpoint popup (MapLibre popup) ---------- */
+
+.maplibregl-popup-content {
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-family: inherit;
+}
+
+.maplibregl-popup-close-button {
+  width: 26px;
+  height: 26px;
+  font-size: 18px;
+  color: var(--text-muted);
+}
+
+.cp-popup {
+  min-width: 220px;
+  font-size: 13px;
+}
+
+.cp-popup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-5); /* room for the close button */
+}
+
+.cp-popup__title {
+  font-weight: 650;
+}
+
+.cp-popup__eta {
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.cp-popup__risk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--space-2);
+  border-left: 4px solid;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.cp-popup__limiting {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cp-popup__values {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+
+.cp-popup__values dt {
+  color: var(--text-muted);
+}
+
+.cp-popup__values dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-popup__nodata,
+.cp-popup__rule {
+  margin-top: var(--space-2);
+  font-size: 12px;
+}
+
+.cp-popup__rule {
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--caution-bg);
+  color: var(--caution-text);
+}
+
+/* ---------- More buttons ---------- */
+
+.button--primary {
+  background: var(--brand);
+  color: #fff;
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.button--block {
+  gap: var(--space-2);
+  width: 100%;
+  height: 42px;
+  font-size: 15px;
+}
+
+.button--small {
+  height: 30px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+.button--danger {
+  background: var(--surface);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+/* Spinning ring, used in the Plan button, the place box and the "waking up" notice. */
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.spinner--brand {
+  color: var(--brand);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Trip form ---------- */
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+fieldset.field {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.field__label {
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.field__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.field__label-row .link-button {
+  padding: 0;
+}
+
+.field__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The place search hint is an always-present live region: no space when empty. */
+.field__hint:empty {
+  display: block;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.field__hint--search {
+  color: var(--caution-text);
+}
+
+.field__error {
+  display: flex;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--danger-text);
+}
+
+.field__error::before {
+  content: '!';
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #d62828;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.input {
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+
+.input::placeholder {
+  color: var(--text-subtle);
+}
+
+.input:hover {
+  border-color: #9ca3af;
+}
+
+/* The focus ring is a soft blue glow (the input keeps its own shape). */
+.input:focus-visible,
+.input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.2);
+}
+
+.input--invalid,
+.input--invalid:hover {
+  border-color: #d62828;
+}
+
+.input--invalid:focus {
+  border-color: #d62828;
+  box-shadow: 0 0 0 3px rgba(214, 40, 40, 0.18);
+}
+
+/* Origin and destination, with the swap button on the right between them. */
+.trip-form__places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  row-gap: var(--space-3);
+}
+
+.trip-form__places > .field:first-child {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.trip-form__places > .field:last-child {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.swap-button {
+  display: inline-flex;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 20px; /* line up with the inputs, not the labels */
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.swap-button:hover {
+  background: var(--surface-muted);
+  color: var(--brand);
+}
+
+.swap-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Place search box and its result list. */
+.place-input {
+  position: relative;
+}
+
+.place-input .input {
+  padding-right: 36px; /* room for the check mark or the spinner */
+}
+
+.place-input__check,
+.spinner--input {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
+.place-input__check {
+  color: #2e9e4f;
+}
+
+.spinner--input {
+  color: var(--text-subtle);
+}
+
+.place-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 10;
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14);
+  list-style: none;
+}
+
+.place-list[hidden] {
+  display: none;
+}
+
+.place-list__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.place-list__option--active {
+  background: var(--brand-soft);
+  color: #123a7a;
+}
+
+.place-list__pin {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  fill: var(--text-subtle);
+}
+
+.place-list__option--active .place-list__pin {
+  fill: var(--brand);
+}
+
+/* Load weight and checkpoint interval side by side. */
+.trip-form__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: var(--space-3);
+}
+
+.input-with-unit {
+  position: relative;
+}
+
+.input-with-unit .input {
+  padding-right: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.input-with-unit__unit {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* Segmented control: real radio buttons (keyboard arrows work), drawn as one pill. */
+.segmented {
+  display: flex;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.segmented__option {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.segmented__option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__option span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+
+.segmented__option input:checked + span {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border);
+}
+
+.segmented__option input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* ---------- Banner extras ---------- */
+
+.banner--info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-text);
+}
+
+.banner__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: 6px;
+}
+
+/* ---------- "How it works" (empty state) ---------- */
+
+.empty-state .steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.steps li {
+  display: flex;
+  gap: var(--space-3);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.steps strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.steps__number {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* "View on map" link: only on phones (see the media query below). */
+.jump-to-map {
+  display: none;
+}
+
+/* Less motion for people who ask for it in their system settings. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
+
+  .skeleton-card {
+    animation: none;
+  }
+}
+
+/* ---------- Narrow screens: panel above the map ---------- */
+
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .panel {
+    padding: var(--space-4);
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .map-area {
+    height: 70vh;
+    min-height: 60vh;
+  }
+
+  .legend {
+    top: var(--space-2);
+    left: var(--space-2);
+    width: 196px;
+  }
+
+  .slider-card {
+    bottom: 28px;
+    width: calc(100% - 16px);
+    padding: 10px var(--space-3) var(--space-2);
+  }
+
+  .jump-to-map {
+    display: inline-block;
+    margin-top: var(--space-2);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--brand);
+    text-decoration: none;
+  }
+
+  .route-card__metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .route-card__metrics > span:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Narrow map: keep the map attribution readable ----------
+   When the map is 640px wide or less, MapLibre folds its attribution into an
+   (i) button that opens upward into a box of 2-3 lines. At the bottom of the
+   map it would sit under the slider card. So on a narrow map we put the slider
+   card at the very bottom and move MapLibre's bottom-right corner (where the
+   attribution lives) up, just above the card. A wider map shows the attribution
+   on one 20px line, which fits under the card, so nothing changes there. */
+@container map-area (max-width: 640px) {
+  .slider-card {
+    bottom: var(--space-2);
+  }
+
+  /* Only when a slider card is shown. The card is about 112-116px tall: its rows
+     have fixed heights and the text does not wrap. */
+  .map-area:has(.slider-card) .maplibregl-ctrl-bottom-right {
+    bottom: calc(var(--space-2) + 116px);
+  }
+}

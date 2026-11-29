@@ -1,0 +1,97 @@
+/* Base styles and design tokens. Component styles are in App.css. */
+
+:root {
+  /* Spacing scale (8px steps, with a 4px half step). */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Colors */
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-muted: #f3f4f6;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text: #111827;
+  --text-muted: #4b5563; /* 7.5:1 on white */
+  --text-subtle: #6b7280; /* 4.8:1 on white, still passes WCAG AA for small text */
+  --brand: #1f6feb;
+  --brand-soft: #e8f0fe;
+  --navy: #0f1f3d;
+  --focus: #1f6feb;
+  --brand-hover: #1a5fd0;
+  --info-bg: #eef4ff;
+  --info-border: #b6cdfb;
+  --info-text: #183f86;
+
+  --ok-bg: #ecfdf3;
+  --ok-border: #a6e3bf;
+  --ok-text: #135c31;
+  --caution-bg: #fff7e6;
+  --caution-border: #f7c97a;
+  --caution-text: #7a4a00;
+  --danger-bg: #fdecec;
+  --danger-border: #f4a5a5;
+  --danger-text: #8f1d1d;
+  --synthetic-bg: #fffbd6;
+  --synthetic-border: #ead96b;
+  --synthetic-text: #5c4f00;
+
+  /* Shape */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.08), 0 4px 12px rgba(16, 24, 40, 0.06);
+
+  --panel-width: 380px;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--text-muted);
+}

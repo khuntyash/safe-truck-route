@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: safe-truck-route
+    runtime: python
+    plan: free
+    buildCommand: bash build.sh
+    startCommand: cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    healthCheckPath: /api/health/
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: NODE_VERSION
+        value: "22"
+      - key: FAKE_WEATHER
+        value: "false"
+      - key: CACHE_DIR
+        value: /tmp/strc-cache
+      - key: TOMTOM_API_KEY
+        sync: false
