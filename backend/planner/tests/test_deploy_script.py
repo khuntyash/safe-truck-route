@@ -453,7 +453,7 @@ def test_main_prints_masked_401_error(dist, tmp_path, capsys):
 
 def test_setup_creates_webapp_mapping_and_wsgi_file(dist, tmp_path, capsys):
     routes = {
-        ("GET", "/webapps/demo.pythonanywhere.com/"): FakeResponse(404, text="not found"),
+        ("GET", "/api/v0/user/demo/webapps/"): FakeResponse(200, []),
         ("POST", "/api/v0/user/demo/webapps/"): FakeResponse(201, {"status": "OK"}),
         ("PATCH", "/webapps/demo.pythonanywhere.com/"): FakeResponse(200, {}),
         ("GET", "/static_files/"): FakeResponse(200, []),
@@ -501,7 +501,8 @@ def test_setup_fixes_a_mapping_with_the_wrong_path():
 
 @pytest.mark.parametrize("answer", ["3.13", "python313"])
 def test_setup_existing_webapp_with_the_same_python_prints_no_note(answer, capsys):
-    session = FakeSession({("GET", "/webapps/demo.pythonanywhere.com/"): FakeResponse(200, {"python_version": answer})})
+    listing = [{"domain_name": "demo.pythonanywhere.com", "python_version": answer}]
+    session = FakeSession({("GET", "/api/v0/user/demo/webapps/"): FakeResponse(200, listing)})
     deploy.ensure_webapp(deploy.PAClient(make_cfg(), session=session), "3.13")
     out = capsys.readouterr().out
     assert "exists" in out
@@ -510,6 +511,21 @@ def test_setup_existing_webapp_with_the_same_python_prints_no_note(answer, capsy
 
 
 def test_setup_existing_webapp_with_another_python_prints_a_note(capsys):
-    session = FakeSession({("GET", "/webapps/demo.pythonanywhere.com/"): FakeResponse(200, {"python_version": "3.10"})})
+    listing = [{"domain_name": "demo.pythonanywhere.com", "python_version": "3.10"}]
+    session = FakeSession({("GET", "/api/v0/user/demo/webapps/"): FakeResponse(200, listing)})
     deploy.ensure_webapp(deploy.PAClient(make_cfg(), session=session), "3.13")
     assert "Note: it uses Python 3.10, not 3.13" in capsys.readouterr().out
+
+
+def test_setup_finds_the_webapp_in_the_list_and_never_gets_a_missing_one(capsys):
+    """Real PythonAnywhere answers GET webapps/<missing domain>/ with 403, so we only read the list."""
+    session = FakeSession(
+        {
+            ("GET", "/api/v0/user/demo/webapps/"): FakeResponse(200, [{"domain_name": "other.pythonanywhere.com"}]),
+            ("POST", "/api/v0/user/demo/webapps/"): FakeResponse(201, {"status": "OK"}),
+        }
+    )
+    deploy.ensure_webapp(deploy.PAClient(make_cfg(), session=session), "3.13")
+    assert [c["method"] for c in session.calls] == ["GET", "POST"]
+    assert not any(c["url"].endswith("/webapps/demo.pythonanywhere.com/") for c in session.calls)
+    assert "Created web app demo.pythonanywhere.com" in capsys.readouterr().out

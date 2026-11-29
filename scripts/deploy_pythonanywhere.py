@@ -439,13 +439,33 @@ def _status_text(response) -> str:
 # ---------------------------------------------------------------------------
 
 
+def find_webapp(client: PAClient) -> dict | None:
+    """Return our web app from the list of the user's web apps, or None.
+
+    We read the LIST and do not GET the web app itself: for a web app that does
+    not exist yet, PythonAnywhere answers that GET with 403 ("You do not have
+    permission"), not 404, so we could not tell it apart from a bad token.
+    """
+    response = client.call("GET", api_base(client.cfg) + "/webapps/", what="listing your web apps", ok=(200,))
+    try:
+        webapps = response.json()
+    except ValueError:
+        webapps = []
+    if not isinstance(webapps, list):
+        webapps = []
+    for webapp in webapps:
+        if isinstance(webapp, dict) and webapp.get("domain_name") == client.cfg.domain:
+            return webapp
+    return None
+
+
 def ensure_webapp(client: PAClient, python_version: str) -> None:
     """Create the web app (manual configuration) if it does not exist yet."""
     cfg = client.cfg
     code = python_version_code(python_version)
-    response = client.call("GET", webapp_url(cfg), what="looking for the web app", ok=(200, 404))
-    if response.status_code == 200:
-        current = response.json().get("python_version", "?")
+    webapp = find_webapp(client)
+    if webapp is not None:
+        current = webapp.get("python_version", "?")
         print(f"  Web app {cfg.domain} exists (Python: {current}).")
         if current not in (python_version, code):  # GET answers "3.13"; the create call takes "python313"
             print(f"  Note: it uses Python {current}, not {python_version}. The virtualenv must use the same version.")
