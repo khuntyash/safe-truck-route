@@ -1,8 +1,8 @@
 # Safe Truck Route Planner (Weather-Aware Truck Routing)
 
-**Hosted app:** <HOSTED_URL> · **Walkthrough video:** <LOOM_URL>
+**Hosted app:** https://safe-truck-route.onrender.com · **Walkthrough video:** <LOOM_URL>
 
-> If the app is hosted on Render's free tier, the first load can take about 60 s while the server wakes up. Please reload once. (The PythonAnywhere host does not sleep.)
+> Hosted on Render's free tier: the first load can take about 60 s while the server wakes up. Please reload once.
 
 A React + Django take-home for Spotter AI.
 
@@ -31,8 +31,8 @@ You enter an origin, a destination, a departure time, a load weight and a checkp
         |  same origin, relative URLs: /api/health/, /api/geocode/, /api/plan/
         |  (no CORS for our API, no keys in the browser)
         v
-  Django 5.2 + DRF (one free PythonAnywhere web app; Render works too, with gunicorn)
-  The built React app is served from /static/ (PythonAnywhere static mapping or WhiteNoise);
+  Django 5.2 + DRF (one free Render web service with gunicorn; PythonAnywhere works too)
+  The built React app is served from /static/ (WhiteNoise, or the PythonAnywhere static mapping);
   other non-API paths return index.html
         |
         |-- GET  /api/health/   -> {"ok": true}  (called on page load to wake the server, never throttled)
@@ -180,7 +180,7 @@ Because the average is compared at 1 decimal, a route with a few more Moderate m
 | Weather | Open-Meteo | No key, many points in one GET, returns mph and inches directly, hourly data |
 | Map | MapLibre GL JS 6.19.0 + react-map-gl 8.1.3 | WebGL layers and feature-state, so the map stays smooth |
 | Basemap | OpenFreeMap (positron) | No key, no signup |
-| Hosting | PythonAnywhere free web app (Render free web service as a backup) | One app: Django serves the API and the built React app. One URL, no CORS. PythonAnywhere's free plan does not sleep and allows outbound calls to TomTom and Open-Meteo |
+| Hosting | Render free web service (PythonAnywhere free web app as an alternative) | One app: Django serves the API and the built React app. One URL, no CORS. A one-click Blueprint deploy from `render.yaml`. PythonAnywhere's free plan does not sleep, and the guide in `docs/` sets it up |
 
 Rejected:
 - OpenRouteService: alternative routes are capped at 100 km.
@@ -344,7 +344,18 @@ npm run build && npm run lint
 
 ## 11. Deploy
 
-### PythonAnywhere (main host: free, does not sleep)
+### Render (main host)
+
+1. Push the repo to GitHub.
+2. In Render, choose **New > Blueprint** and pick the repo. Render reads `render.yaml`: one free Python web service. It builds with `bash build.sh` (build the React app, install Python packages, `collectstatic`, `migrate`) and starts gunicorn with 2 workers. The health check is `/api/health/`.
+3. `render.yaml` already sets `SECRET_KEY` (generated), `DEBUG=False`, `NODE_VERSION=22`, `FAKE_WEATHER=false`, `WEATHER_SOURCE=auto` and `CACHE_DIR=/tmp/strc-cache`. With `auto` the server downloads the weather while Open-Meteo accepts Render's shared IP, and the browser takes over when it answers 429 (see Decisions item 10).
+4. Set **`TOMTOM_API_KEY` in the Render dashboard only** (Render asks for it because it is `sync: false`). Never put the key in the repo.
+5. Deploy. The Render host name is added to `ALLOWED_HOSTS` automatically.
+6. Optional: warm the cache before a demo with `scripts/try_plan.py --base-url https://<your-app>.onrender.com`.
+
+Render's free tier sleeps after about 15 minutes without traffic, so the first load after a pause can take about 60 s.
+
+### PythonAnywhere (alternative: free, does not sleep)
 
 Step by step, with every command and Web tab click: **[docs/deploy-pythonanywhere.md](docs/deploy-pythonanywhere.md)**.
 
@@ -357,17 +368,6 @@ In short:
 **Weather on PythonAnywhere: use `WEATHER_SOURCE=browser`.** Free accounts go out through a shared proxy, and its IP is usually over Open-Meteo's daily limit, so every server attempt would fail anyway. With `browser`, the server never calls Open-Meteo and the visitor's browser downloads the forecast at once (no failed call first). The guide shows how to add the line to an existing server `.env`.
 
 The free web app must be extended about once a month (Web tab > **Run until 1 month from today**), or it stops. Free limits: 1 web worker (one request at a time), 512 MB disk.
-
-### Render (backup)
-
-1. Push the repo to GitHub.
-2. In Render, choose **New > Blueprint** and pick the repo. Render reads `render.yaml`: one free Python web service. It builds with `bash build.sh` (build the React app, install Python packages, `collectstatic`, `migrate`) and starts gunicorn with 2 workers. The health check is `/api/health/`.
-3. `render.yaml` already sets `SECRET_KEY` (generated), `DEBUG=False`, `NODE_VERSION=22`, `FAKE_WEATHER=false`, `WEATHER_SOURCE=auto` and `CACHE_DIR=/tmp/strc-cache`. With `auto` the server downloads the weather while Open-Meteo accepts Render's shared IP, and the browser takes over when it answers 429 (see Decisions item 10).
-4. Set **`TOMTOM_API_KEY` in the Render dashboard only** (Render asks for it because it is `sync: false`). Never put the key in the repo.
-5. Deploy. The Render host name is added to `ALLOWED_HOSTS` automatically.
-6. Optional: warm the cache before a demo with `scripts/try_plan.py --base-url https://<your-app>.onrender.com`.
-
-Render's free tier sleeps after about 15 minutes without traffic, so the first load after a pause can take about 60 s.
 
 **Local production-like run** (`DEBUG=False`): after every `npm run build`, run `python manage.py collectstatic --no-input` and restart the server. WhiteNoise only knows the files that were in `backend/staticfiles` when the server started, and the page is read from there too.
 
