@@ -58,6 +58,8 @@ export default function PlanProgress({ stage }: PlanProgressProps) {
         })}
       </ol>
 
+      <div className="plan-progress__bar" aria-hidden="true" />
+
       {seconds >= SLOW_NOTE_AFTER_S && (
         <p className="plan-progress__note">
           The first plan on the free server takes a little longer. The same trip again is much faster.
