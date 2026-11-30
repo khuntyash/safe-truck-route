@@ -36,7 +36,7 @@ You enter an origin, a destination, a departure time, a load weight and a checkp
   other non-API paths return index.html
         |
         |-- GET  /api/health/   -> {"ok": true}  (called on page load to wake the server, never throttled)
-        |-- GET  /api/geocode/  -> tomtom.geocode() --> TomTom Geocoding (US only, cached 24 h, 30/min per IP)
+        |-- GET  /api/geocode/  -> tomtom.geocode() --> TomTom Geocoding (worldwide, cached 24 h, 30/min per IP)
         |-- POST /api/plan/     (10/min per IP) -> plan.build_plan():
         |       1. tomtom.calculate_routes()   --> TomTom Routing (truck, maxAlternatives=2, cached 1 h)
         |       2. alternatives.ensure_three() --> up to 3 extra TomTom calls via a waypoint (only if < 3 routes)
@@ -233,7 +233,7 @@ One inner list per point (in the same order as `points`), one value per hour (mp
 - **ETAs** come from TomTom's driving time plus simple rest breaks for one driver (30 min after 8 h of driving, 10 h off after 11 h). They do not include fuel stops, the 14-hour window, weekly hour limits or team drivers.
 - **Forecasts are predictions.** Weather is taken at 0.25-degree grid points (about 28 km apart), not at the exact checkpoint, so a checkpoint's weather point can be up to about 11 miles away, and two neighbouring 10-mile checkpoints can share one point. This keeps a plan inside the free weather limit (300 points) and lets all routes, intervals and the heatmap share one cache. The 10-mile interval still gives each checkpoint its own ETA. Very long trips use a 0.5 or 1.0-degree grid (with a note).
 - **Departures** can be up to 7 days ahead (the forecast limit). A departure within the next 2 minutes, or up to 1 hour in the past, is treated as "depart now".
-- **US only.** Place search only returns US places.
+- **Worldwide places.** Place search is not limited to one country (TomTom truck routing and Open-Meteo work in the US, India, Europe and elsewhere). The brief's thresholds stay in mph and inches, and the rest breaks follow the US rule for one driver. Routing quality depends on TomTom's truck data in that country.
 - **Fallback detour routes.** When TomTom returns fewer than 3 routes, the extra routes are detours through a via point, and a note says which route is a detour.
 - **Open-Meteo free tier** is used for this evaluation (a paid key would be used in production). Its limits are per IP, and on shared hosting other apps share that IP. When the server is refused, the browser downloads the forecast with the visitor's own IP (`WEATHER_SOURCE=auto`, see Decisions item 10). If the visitor's network is over the limit too, the page says "The weather service limit is used up for your network too.", with a 60-second countdown unless it is the daily limit. With `WEATHER_SOURCE=server` the app works as before: "Try again in N s" with a countdown.
 - **Our own limits.** 10 plan requests per minute per visitor (per IP; a plan with the browser weather fallback uses 2), 30 place searches per minute. At most 2,000 TomTom calls per day for the whole app (TomTom's free tier allows 2,500), so one visitor cannot use up the quota during the review. Our own weather budget stays under Open-Meteo's limits: 400 points per minute, 4,000 per hour, 8,000 per day.
@@ -348,12 +348,12 @@ npm run build && npm run lint
 
 1. Push the repo to GitHub.
 2. In Render, choose **New > Blueprint** and pick the repo. Render reads `render.yaml`: one free Python web service. It builds with `bash build.sh` (build the React app, install Python packages, `collectstatic`, `migrate`) and starts gunicorn with 2 workers. The health check is `/api/health/`.
-3. `render.yaml` already sets `SECRET_KEY` (generated), `DEBUG=False`, `NODE_VERSION=22`, `FAKE_WEATHER=false`, `WEATHER_SOURCE=auto` and `CACHE_DIR=/tmp/strc-cache`. With `auto` the server downloads the weather while Open-Meteo accepts Render's shared IP, and the browser takes over when it answers 429 (see Decisions item 10).
+3. `render.yaml` already sets `SECRET_KEY` (generated), `DEBUG=False`, `NODE_VERSION=22`, `FAKE_WEATHER=false`, `WEATHER_SOURCE=browser` and `CACHE_DIR=/tmp/strc-cache`. We use `browser` on Render because Open-Meteo answered 429 (daily limit) to Render's shared IP: with `browser` the server skips that doomed attempt and the visitor's browser downloads the forecast at once, which saves about 2-3 s per fresh plan (see Decisions item 10). `auto` also works, it just tries the server first.
 4. Set **`TOMTOM_API_KEY` in the Render dashboard only** (Render asks for it because it is `sync: false`). Never put the key in the repo.
 5. Deploy. The Render host name is added to `ALLOWED_HOSTS` automatically.
 6. Optional: warm the cache before a demo with `scripts/try_plan.py --base-url https://<your-app>.onrender.com`.
 
-Render's free tier sleeps after about 15 minutes without traffic, so the first load after a pause can take about 60 s.
+Render's free tier sleeps after about 15 minutes without traffic, so the first load after a pause can take about 60 s. During the review, the GitHub Actions workflow `.github/workflows/keep-warm.yml` calls `/api/health/` every 10 minutes to keep it awake (GitHub may start a run a few minutes late, so a rare wake-up can still happen). Disable it in the Actions tab when the review is over.
 
 ### PythonAnywhere (alternative: free, does not sleep)
 

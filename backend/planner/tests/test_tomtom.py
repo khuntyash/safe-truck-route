@@ -495,7 +495,7 @@ def test_geocode_parses_labels_and_positions(monkeypatch):
     ]
     call = session.calls[0]
     assert call["url"] == "https://api.tomtom.com/search/2/geocode/Denver%2C%20CO.json"
-    assert param_values(call["params"], "countrySet") == ["US"]
+    assert param_values(call["params"], "countrySet") == []  # worldwide search
     assert param_values(call["params"], "limit") == ["5"]
     assert param_values(call["params"], "typeahead") == []
     assert call["timeout"] == 20

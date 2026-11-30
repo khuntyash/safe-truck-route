@@ -32,8 +32,7 @@ RATE_LIMIT_RETRY_AFTER_S = 30
 
 ROUTE_CACHE_TTL_S = 3600  # 1 hour
 GEOCODE_CACHE_TTL_S = 24 * 3600  # 24 hours
-GEOCODE_LIMIT = 5
-GEOCODE_COUNTRY = "US"
+GEOCODE_LIMIT = 5  # place search is worldwide: TomTom truck routing and Open-Meteo cover other countries too
 
 NO_ROUTE_CODE = "NO_ROUTE_FOUND"
 NO_ROUTE_MESSAGE = "No truck route found between these places."
@@ -413,7 +412,7 @@ def geocode(query: str) -> list[dict]:
         return cached
 
     url = GEOCODE_URL.format(query=quote(text, safe=""))
-    params = [("key", key), ("countrySet", GEOCODE_COUNTRY), ("limit", str(GEOCODE_LIMIT))]
+    params = [("key", key), ("limit", str(GEOCODE_LIMIT))]
 
     response = _get(url, params, "Geocoding service busy, try again shortly.")
     body = _json_or_none(response)

@@ -16,7 +16,7 @@ services:
       - key: FAKE_WEATHER
         value: "false"
       - key: WEATHER_SOURCE
-        value: "auto"
+        value: "browser"
       - key: CACHE_DIR
         value: /tmp/strc-cache
       - key: TOMTOM_API_KEY

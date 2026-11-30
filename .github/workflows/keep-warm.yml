@@ -1,0 +1,20 @@
+# Keeps the free Render web service awake during the review.
+# Render's free plan sleeps after 15 minutes without traffic, and waking up
+# takes about a minute. This calls the cheap, unthrottled health endpoint every
+# 10 minutes. GitHub may start scheduled runs a few minutes late, so a rare
+# wake-up can still happen. Remove this file (or disable the workflow in the
+# Actions tab) when the review is over.
+name: Keep Render awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /api/health/
+        run: curl --fail --silent --show-error --max-time 90 https://safe-truck-route.onrender.com/api/health/
