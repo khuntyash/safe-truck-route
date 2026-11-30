@@ -1,6 +1,6 @@
 # Safe Truck Route Planner (Weather-Aware Truck Routing)
 
-**Hosted app:** https://safe-truck-route.onrender.com · **Walkthrough video:** <LOOM_URL>
+**Hosted app:** https://safe-truck-route.onrender.com · **Walkthrough video:** https://www.loom.com/share/192e88618c8b4fe9b5a4bb1824352a46
 
 > Hosted on Render's free tier: the first load can take about 60 s while the server wakes up. Please reload once.
 
