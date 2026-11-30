@@ -111,11 +111,9 @@ export function pointAlong(coordinates: [number, number][], fraction: number): [
   return coordinates[coordinates.length - 1]
 }
 
-/** The two-line map label of a route, e.g. "Route B · 13 h 49 min" / "Severe 0.0 mi · High 10.0 mi". */
+/** The short map label of a route, e.g. "Route A · best · 13 h 49 min". The miles per level are on the cards. */
 export function routeLabelText(route: Route): string {
-  const first = `${route.label}${route.recommended ? ' (best)' : ''} · ${formatDuration(route.duration_s)}`
-  const second = `Severe ${route.stats.severe_miles.toFixed(1)} mi · High ${route.stats.high_miles.toFixed(1)} mi`
-  return `${first}\n${second}`
+  return `${route.label}${route.recommended ? ' · best' : ''} · ${formatDuration(route.duration_s)}`
 }
 
 /** One label point per route. Feature id = route id. */

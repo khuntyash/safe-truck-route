@@ -191,8 +191,13 @@ export async function getGeocode(query: string, signal?: AbortSignal): Promise<G
   return data.results
 }
 
-/** What postPlan() is doing now: waiting for our server, or downloading the weather in the browser. */
-export type PlanStage = 'server' | 'browser_weather'
+/**
+ * What postPlan() is doing now, so the page can show the steps:
+ * - routing:         first request: the server finds the routes (and checks the weather if it can)
+ * - browser_weather: the browser downloads the forecast the server asked for
+ * - scoring:         second request: the server scores the risk and ranks the routes
+ */
+export type PlanStage = 'routing' | 'browser_weather' | 'scoring'
 
 /** One POST /api/plan/ request. */
 function sendPlan(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
@@ -218,6 +223,7 @@ export async function postPlan(
   onProgress?: (stage: PlanStage) => void,
   signal?: AbortSignal,
 ): Promise<PlanResponse> {
+  onProgress?.('routing')
   try {
     return await sendPlan(body, signal)
   } catch (error) {
@@ -228,7 +234,7 @@ export async function postPlan(
 
     onProgress?.('browser_weather')
     const weather = await fetchBrowserWeather(error.weatherRequest, signal ?? new AbortController().signal)
-    onProgress?.('server')
+    onProgress?.('scoring')
     return await sendPlanWithWeather({ ...body, weather }, signal)
   }
 }

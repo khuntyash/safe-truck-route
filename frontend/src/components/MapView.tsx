@@ -65,8 +65,9 @@ const isSelected: ExpressionSpecification = ['boolean', ['feature-state', 'selec
 
 // Heatmap squares. The risk of each square at the slider hour is in its
 // feature-state "r" (-1 or missing = no data). Opacity also comes from "r":
-// Low cells are very light (0.15) so the risky cells stand out, Moderate and
-// worse are 0.45, and no data is transparent. (Our first plan used one opacity
+// Low cells are only a faint tint (0.08), so the corridor does not look like a
+// blocky green patch and the risky cells stand out; Moderate and worse are 0.5;
+// no data is transparent. (Our first plan used one opacity
 // of 0.4 for every level; the many Low cells then hid the few risky ones.)
 const cellRisk: ExpressionSpecification = ['coalesce', ['feature-state', 'r'], -1]
 
@@ -76,7 +77,7 @@ const wxFillLayer: LayerProps = {
   beforeId: ROUTE_CASING_LAYER_ID, // always below the route lines
   paint: {
     'fill-color': riskColorExpression(cellRisk, 'rgba(0, 0, 0, 0)'),
-    'fill-opacity': ['match', cellRisk, 0, 0.15, [1, 2, 3, 4], 0.45, 0],
+    'fill-opacity': ['match', cellRisk, 0, 0.08, [1, 2, 3, 4], 0.5, 0],
     'fill-outline-color': 'rgba(0, 0, 0, 0)',
   },
 }
@@ -128,9 +129,11 @@ const routeLabelsLayer: LayerProps = {
     'text-font': LABEL_FONT,
     'text-size': 12,
     'text-max-width': 30,
-    'text-line-height': 1.25,
-    'text-anchor': 'bottom',
-    'text-offset': [0, -0.6],
+    // MapLibre tries these positions around the point and takes the first one
+    // that does not cover another label, so labels sit beside the line, not on it.
+    'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+    'text-radial-offset': 0.9,
+    'text-padding': 6,
     // The recommended route's label wins when two labels would overlap.
     'symbol-sort-key': ['case', ['get', 'recommended'], 0, 1],
   },
@@ -167,9 +170,16 @@ function checkpointsLayer(selectedRouteId: number | null): LayerProps {
     },
     paint: {
       'circle-color': riskColorExpression(['get', 'risk'], NO_DATA_COLOR),
-      'circle-radius': ['case', isSelected, 7, 5],
+      // Smaller dots when zoomed out, so a long trip does not turn into one thick
+      // band of dots that hides the route lines; full size from zoom 9.
+      'circle-radius': [
+        'interpolate', ['linear'], ['zoom'],
+        3, ['case', isSelected, 3, 2],
+        6, ['case', isSelected, 4.5, 3.5],
+        9, ['case', isSelected, 7, 5],
+      ],
       'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': ['case', isSelected, 2, 1.5],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 0.75, 6, 1, 9, ['case', isSelected, 2, 1.5]],
     },
   }
 }

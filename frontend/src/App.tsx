@@ -6,8 +6,7 @@
 // - loading / error: request state
 // - lastRequest:     the last plan request, so "Try again" can send it again
 // - healthSlow:      true while the health ping is slow (the free server is waking up)
-// - planSlow:        true while a plan request takes longer than 8 s
-// - downloadingWeather: true while the browser downloads the forecast itself
+// - planStage:       which step of the plan is running (shown by PlanProgress)
 //                    (the server's shared weather quota is used up, see api.ts)
 // - map:             the MapLibre map, given to the slider so it can recolor cells
 //                    (MapView sends a new one after "Reload map"; the slider moves to it)
@@ -18,6 +17,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import './App.css'
 import { ApiError, getHealth, planFieldOf, postPlan, toApiError } from './api'
 import type { PlanStage } from './api'
+import PlanProgress from './components/PlanProgress'
 import Legend from './components/Legend'
 import MapView from './components/MapView'
 import RouteCards from './components/RouteCards'
@@ -29,7 +29,6 @@ import { formatDateTime } from './time'
 import type { PlanRequest, PlanResponse, Route } from './types'
 
 const HEALTH_SLOW_MS = 3000 // no health answer after 3 s: the server is probably asleep
-const PLAN_SLOW_MS = 8000 // a plan taking more than 8 s: show a "still working" note
 
 function TripSummary({ plan }: { plan: PlanResponse }) {
   const { request } = plan
@@ -53,16 +52,6 @@ function TripSummary({ plan }: { plan: PlanResponse }) {
         View on map ↓
       </a>
     </section>
-  )
-}
-
-function CardsSkeleton() {
-  return (
-    <div className="skeleton-list" role="status" aria-label="Planning routes">
-      <div className="skeleton-card" />
-      <div className="skeleton-card" />
-      <div className="skeleton-card" />
-    </div>
   )
 }
 
@@ -106,8 +95,7 @@ export default function App() {
   const [error, setError] = useState<ApiError | null>(null)
   const [lastRequest, setLastRequest] = useState<PlanRequest | null>(null)
   const [healthSlow, setHealthSlow] = useState(false)
-  const [planSlow, setPlanSlow] = useState(false)
-  const [downloadingWeather, setDownloadingWeather] = useState(false)
+  const [planStage, setPlanStage] = useState<PlanStage>('routing')
   // Cancels the plan request that is running, when a new one starts.
   const planController = useRef<AbortController | null>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
@@ -148,10 +136,9 @@ export default function App() {
     setLastRequest(request)
     setLoading(true)
     setError(null)
-    setDownloadingWeather(false)
-    const slowTimer = window.setTimeout(() => setPlanSlow(true), PLAN_SLOW_MS)
+    setPlanStage('routing')
     const onProgress = (stage: PlanStage) => {
-      if (!controller.signal.aborted) setDownloadingWeather(stage === 'browser_weather')
+      if (!controller.signal.aborted) setPlanStage(stage)
     }
     try {
       const next = await postPlan(request, onProgress, controller.signal)
@@ -160,12 +147,9 @@ export default function App() {
       // A cancelled plan was replaced by a newer one: say nothing about it.
       if (!controller.signal.aborted) setError(toApiError(caught))
     } finally {
-      window.clearTimeout(slowTimer)
       // Only the newest plan may end the loading state.
       if (planController.current === controller) {
         planController.current = null
-        setPlanSlow(false)
-        setDownloadingWeather(false)
         setLoading(false)
       }
     }
@@ -251,12 +235,10 @@ export default function App() {
           plan={loading || error ? null : plan}
           error={bannerError}
           serverWaking={healthSlow}
-          planSlow={planSlow}
-          downloadingWeather={downloadingWeather}
           onRetry={retry}
         />
 
-        {loading && <CardsSkeleton />}
+        {loading && <PlanProgress stage={planStage} />}
 
         {!loading && plan && (
           <>

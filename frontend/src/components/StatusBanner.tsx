@@ -14,19 +14,11 @@ interface StatusBannerProps {
   error: ApiError | null
   /** True while the free server is still waking up (the health ping is slow). */
   serverWaking: boolean
-  /** True while a plan request is taking a long time. */
-  planSlow: boolean
-  /** True while the browser downloads the forecast itself (the server's weather quota is used up). */
-  downloadingWeather: boolean
   /** Sends the last plan request again, or null when there is nothing to repeat. */
   onRetry: (() => void) | null
 }
 
 const WAKING_MESSAGE = 'Waking up the free server, this can take up to 1 minute.'
-// A long plan on a server that answered the health ping: we do not know it was
-// asleep (it may have gone to sleep again while the page was open), so we say both.
-const SLOW_PLAN_MESSAGE = 'Still checking the weather along the routes. If the server was asleep, this can take up to 1 minute.'
-const DOWNLOADING_WEATHER_MESSAGE = 'Downloading the weather forecast in your browser...'
 const BROWSER_WEATHER_NOTE =
   "Weather was downloaded by your browser from Open-Meteo, because the server's shared weather quota was used up."
 // The title for every error of the browser's own weather download. Its message says what went wrong.
@@ -137,11 +129,9 @@ function ErrorBanner({ error, onRetry }: { error: ApiError; onRetry: (() => void
   )
 }
 
-export default function StatusBanner({ plan, error, serverWaking, planSlow, downloadingWeather, onRetry }: StatusBannerProps) {
-  let notice: string | null = null
-  if (serverWaking) notice = WAKING_MESSAGE
-  else if (downloadingWeather) notice = DOWNLOADING_WEATHER_MESSAGE
-  else if (planSlow) notice = SLOW_PLAN_MESSAGE
+// The steps of a running plan are shown by PlanProgress, not here.
+export default function StatusBanner({ plan, error, serverWaking, onRetry }: StatusBannerProps) {
+  const notice = serverWaking ? WAKING_MESSAGE : null
 
   return (
     <div className="banners">

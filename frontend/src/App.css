@@ -411,27 +411,97 @@
   color: var(--text);
 }
 
-.skeleton-list {
+/* The card shown while a plan is being made (components/PlanProgress.tsx). */
+.plan-progress {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.plan-progress__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.plan-progress__head h2 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.plan-progress__time {
+  font-size: 13px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-progress__steps {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.skeleton-card {
-  height: 180px;
-  border-radius: var(--radius-lg);
-  background: linear-gradient(90deg, #f1f2f4 25%, #e7e9ec 50%, #f1f2f4 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.2s linear infinite;
+.plan-progress__step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  color: var(--text-subtle);
 }
 
-@keyframes shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
+.plan-progress__step--active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.plan-progress__step--done {
+  color: var(--text-muted);
+}
+
+.plan-progress__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.plan-progress__step--active .plan-progress__icon {
+  border-color: transparent;
+}
+
+.plan-progress__step--done .plan-progress__icon {
+  border-color: var(--ok-text);
+  background: var(--ok-text);
+  color: #ffffff;
+}
+
+.plan-progress__note {
+  margin: var(--space-3) 0 0;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* ---------- Cards that float over the map ---------- */
@@ -1322,10 +1392,6 @@ fieldset.field {
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation-duration: 2s;
-  }
-
-  .skeleton-card {
-    animation: none;
   }
 }
 
