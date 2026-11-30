@@ -49,7 +49,7 @@ export default function PlanProgress({ stage }: PlanProgressProps) {
             <li key={step.stage} className={`plan-progress__step plan-progress__step--${state}`}>
               <span className="plan-progress__icon" aria-hidden="true">
                 {state === 'done' && '✓'}
-                {state === 'active' && <span className="spinner spinner--brand" />}
+                {state === 'active' && <span className="str-spinner str-spinner--brand" />}
               </span>
               <span>{step.label}</span>
               <span className="visually-hidden">{state === 'done' ? ' (done)' : state === 'active' ? ' (running)' : ''}</span>

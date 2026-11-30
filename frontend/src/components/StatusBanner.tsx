@@ -138,7 +138,7 @@ export default function StatusBanner({ plan, error, serverWaking, onRetry }: Sta
       {notice && (
         <div className="banner banner--info" role="status">
           <span className="banner__row">
-            <span className="spinner spinner--brand" aria-hidden="true" />
+            <span className="str-spinner str-spinner--brand" aria-hidden="true" />
             <strong>{notice}</strong>
           </span>
         </div>

@@ -337,7 +337,7 @@ export default function TripForm({ loading, onSubmit, serverError, onEdit }: Tri
       )}
 
       <button type="submit" className="button button--primary button--block" disabled={loading}>
-        {loading && <span className="spinner" aria-hidden="true" />}
+        {loading && <span className="str-spinner" aria-hidden="true" />}
         {loading ? 'Planning routes…' : 'Plan safest route'}
       </button>
     </form>

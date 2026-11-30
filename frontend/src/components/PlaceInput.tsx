@@ -179,7 +179,7 @@ export default function PlaceInput({ id, label, placeholder, value, onChange, er
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
         />
-        {status === 'loading' && <span className="spinner spinner--input" aria-label="Searching" role="img" />}
+        {status === 'loading' && <span className="str-spinner str-spinner--input" aria-label="Searching" role="img" />}
         {value.place && (
           <svg className="place-input__check" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />

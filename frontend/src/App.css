@@ -1012,8 +1012,11 @@
 /* Spinning ring, used in the Plan button, the place box, the plan steps and the
    "waking up" notice. A full faint ring with one bright quarter: with a gap in
    the ring (our first version), a still frame looked like an off-centre "C".
-   will-change keeps the spin on the GPU, so it keeps turning while the page is busy. */
-.spinner {
+   will-change keeps the spin on the GPU, so it keeps turning while the page is busy.
+   The "str-" prefix is on purpose: a browser extension on a tester's PC injected
+   its own .spinner style (top: 54%; transform: translate(-8px, -8px)), which moved
+   our spinner up and stopped it turning. A unique name cannot collide. */
+.str-spinner {
   display: inline-block;
   flex-shrink: 0;
   width: 16px;
@@ -1021,15 +1024,15 @@
   border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: str-spin 0.8s linear infinite;
   will-change: transform;
 }
 
-.spinner--brand {
+.str-spinner--brand {
   color: var(--brand);
 }
 
-@keyframes spin {
+@keyframes str-spin {
   to {
     transform: rotate(360deg);
   }
@@ -1219,7 +1222,7 @@ fieldset.field {
 }
 
 .place-input__check,
-.spinner--input {
+.str-spinner--input {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -1232,7 +1235,7 @@ fieldset.field {
   color: #2e9e4f;
 }
 
-.spinner--input {
+.str-spinner--input {
   color: var(--text-subtle);
 }
 
@@ -1471,7 +1474,7 @@ fieldset.field {
 
 /* Less motion for people who ask for it in their system settings. */
 @media (prefers-reduced-motion: reduce) {
-  .spinner {
+  .str-spinner {
     animation-duration: 2s;
   }
 
