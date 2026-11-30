@@ -1358,6 +1358,52 @@ fieldset.field {
   outline-offset: 1px;
 }
 
+/* Heatmap view switch (Risk / Wind / Rain / Snow) and its color scale, in the slider card. */
+.heatmap-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0;
+}
+
+.segmented--small {
+  height: 30px;
+  padding: 2px;
+}
+
+.segmented--small .segmented__option span {
+  padding: 0 var(--space-2);
+  font-size: 12px;
+}
+
+.heatmap-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.heatmap-scale__stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.heatmap-scale__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.heatmap-scale__unit {
+  color: var(--text-subtle);
+}
+
 /* ---------- Banner extras ---------- */
 
 .banner--info {

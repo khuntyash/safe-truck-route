@@ -4,8 +4,9 @@
 // 1. showHour(h) only writes h into a ref and asks for ONE animation frame.
 //    Many slider events in the same frame still give one paint.
 // 2. In that frame we loop over the cells and call
-//    map.setFeatureState({source: 'wx-grid', id: i}, {r: risk[h][i]}).
-//    The fill layer reads "r" to pick the color. No setData, no network.
+//    map.setFeatureState({source: 'wx-grid', id: i}, {r, w, p, s}) with the
+//    risk level, wind, rain and snow of hour h (-1 = no data). The fill layer
+//    reads the one that the chosen view needs (heatmapModes.ts). No setData, no network.
 // 3. If the hour did not change since the last paint, the frame does nothing.
 // 4. When a new plan arrives, or the map (re)loads the cell data, we paint again.
 import { useCallback, useEffect, useRef } from 'react'
@@ -14,6 +15,7 @@ import { WX_SOURCE_ID } from '../mapData'
 import type { Heatmap } from '../types'
 
 const NOTHING_PAINTED = -1
+const NO_DATA = -1 // a missing wind, rain or snow value
 
 export function useHeatmapHour(map: MapLibreMap, heatmap: Heatmap, startHour: number) {
   const wantedHourRef = useRef(startHour) // the hour the user picked
@@ -26,9 +28,15 @@ export function useHeatmapHour(map: MapLibreMap, heatmap: Heatmap, startHour: nu
     if (hour === paintedHourRef.current) return // nothing changed: skip the work
     if (!map.getSource(WX_SOURCE_ID)) return // the map style is not ready yet
 
-    const row = heatmap.risk[hour]
-    for (let i = 0; i < row.length; i++) {
-      map.setFeatureState({ source: WX_SOURCE_ID, id: i }, { r: row[i] })
+    const risk = heatmap.risk[hour]
+    const wind = heatmap.wind[hour]
+    const rain = heatmap.rain[hour]
+    const snow = heatmap.snow[hour]
+    for (let i = 0; i < risk.length; i++) {
+      map.setFeatureState(
+        { source: WX_SOURCE_ID, id: i },
+        { r: risk[i], w: wind[i] ?? NO_DATA, p: rain[i] ?? NO_DATA, s: snow[i] ?? NO_DATA },
+      )
     }
     paintedHourRef.current = hour
   }, [map, heatmap])

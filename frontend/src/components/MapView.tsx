@@ -35,6 +35,7 @@ import {
   buildRouteLabelFeatures,
   fitToRoutes,
 } from '../mapData'
+import { heatmapPaint } from '../heatmapModes'
 import { NO_DATA_COLOR, riskColorExpression } from '../riskColors'
 import { ENDPOINT_COLOR, ROUTE_CASING_COLOR } from '../routeColors'
 import type { Checkpoint, PlanResponse, Route } from '../types'
@@ -63,21 +64,18 @@ const INTERACTIVE_LAYER_IDS = [CHECKPOINTS_HIT_LAYER_ID, ROUTE_LABELS_LAYER_ID, 
 
 const isSelected: ExpressionSpecification = ['boolean', ['feature-state', 'selected'], false]
 
-// Heatmap squares. The risk of each square at the slider hour is in its
-// feature-state "r" (-1 or missing = no data). Opacity also comes from "r":
-// Low cells are only a faint tint (0.08), so the corridor does not look like a
-// blocky green patch and the risky cells stand out; Moderate and worse are 0.5;
-// no data is transparent. (Our first plan used one opacity
-// of 0.4 for every level; the many Low cells then hid the few risky ones.)
-const cellRisk: ExpressionSpecification = ['coalesce', ['feature-state', 'r'], -1]
+// Heatmap squares. They start in the risk view; useHeatmapMode switches the view
+// (risk, wind, rain, snow) and useHeatmapHour puts the slider hour's values in
+// each square's feature-state.
+const riskPaint = heatmapPaint('risk')
 
 const wxFillLayer: LayerProps = {
   id: WX_FILL_LAYER_ID,
   type: 'fill',
   beforeId: ROUTE_CASING_LAYER_ID, // always below the route lines
   paint: {
-    'fill-color': riskColorExpression(cellRisk, 'rgba(0, 0, 0, 0)'),
-    'fill-opacity': ['match', cellRisk, 0, 0.08, [1, 2, 3, 4], 0.5, 0],
+    'fill-color': riskPaint.color,
+    'fill-opacity': riskPaint.opacity,
     'fill-outline-color': 'rgba(0, 0, 0, 0)',
   },
 }

@@ -8,15 +8,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { useCellTooltip } from '../hooks/useCellTooltip'
 import { useHeatmapHour } from '../hooks/useHeatmapHour'
+import { useHeatmapMode } from '../hooks/useHeatmapMode'
+import { HEATMAP_MODES, modeInfo, type HeatmapMode } from '../heatmapModes'
 import { formatSliderLabel } from '../time'
 import type { Heatmap } from '../types'
 
 const PLAY_STEP_MS = 300 // one forecast hour every 300 ms
 const SCALE_HOURS = [0, 12, 24, 36, 48]
 
+
 interface TimeSliderProps {
   map: MapLibreMap
   heatmap: Heatmap
+  /** What the squares show. Kept in App, so the choice stays for the next plan. */
+  mode: HeatmapMode
+  onModeChange: (mode: HeatmapMode) => void
 }
 
 /** Near the ends, a centered label would stick out of the card, so we align it to the side. */
@@ -33,7 +39,7 @@ function markPosition(hour: number, maxHour: number): string {
   return `calc(var(--thumb-size) / 2 + (100% - var(--thumb-size)) * ${fraction})`
 }
 
-export default function TimeSlider({ map, heatmap }: TimeSliderProps) {
+export default function TimeSlider({ map, heatmap, mode, onModeChange }: TimeSliderProps) {
   const maxHour = heatmap.hours - 1 // 48
   const startName = heatmap.window_start // "now", or "departure" for a departure more than 48 h away
   const departureHour = heatmap.departure_offset_h
@@ -47,6 +53,7 @@ export default function TimeSlider({ map, heatmap }: TimeSliderProps) {
   const stopWaitingForDragEndRef = useRef<(() => void) | null>(null)
 
   const { hourRef, showHour } = useHeatmapHour(map, heatmap, startHour)
+  useHeatmapMode(map, mode)
   const {
     boxRef: tooltipBoxRef,
     titleRef: tooltipTitleRef,
@@ -107,6 +114,7 @@ export default function TimeSlider({ map, heatmap }: TimeSliderProps) {
   }
 
   const label = formatSliderLabel(heatmap.start_iso, hour, startName)
+  const info = modeInfo(mode)
 
   return (
     <>
@@ -146,6 +154,34 @@ export default function TimeSlider({ map, heatmap }: TimeSliderProps) {
             Your departure is more than 48 hours away, so this 48-hour window starts at the departure.
           </p>
         )}
+
+        <div className="heatmap-view">
+          <div className="segmented segmented--small" role="radiogroup" aria-label="Heatmap shows">
+            {HEATMAP_MODES.map((option) => (
+              <label key={option.mode} className="segmented__option">
+                <input
+                  type="radio"
+                  name="heatmap-mode"
+                  value={option.mode}
+                  checked={mode === option.mode}
+                  onChange={() => onModeChange(option.mode)}
+                />
+                <span>{option.label}</span>
+              </label>
+            ))}
+          </div>
+          {info.stops.length > 0 && (
+            <div className="heatmap-scale" aria-label={`${info.label} color scale in ${info.unit}`}>
+              {info.stops.map((stop) => (
+                <span key={stop.value} className="heatmap-scale__stop">
+                  <span className="heatmap-scale__swatch" style={{ background: stop.color }} />
+                  {stop.label}
+                </span>
+              ))}
+              <span className="heatmap-scale__unit">{info.unit}</span>
+            </div>
+          )}
+        </div>
 
         <div className="slider">
           {departureHour !== null && (

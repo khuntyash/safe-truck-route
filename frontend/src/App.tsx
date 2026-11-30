@@ -18,6 +18,7 @@ import './App.css'
 import { ApiError, getHealth, planFieldOf, postPlan, toApiError } from './api'
 import type { PlanStage } from './api'
 import PlanProgress from './components/PlanProgress'
+import type { HeatmapMode } from './heatmapModes'
 import Legend from './components/Legend'
 import MapView from './components/MapView'
 import RouteCards from './components/RouteCards'
@@ -96,6 +97,7 @@ export default function App() {
   const [lastRequest, setLastRequest] = useState<PlanRequest | null>(null)
   const [healthSlow, setHealthSlow] = useState(false)
   const [planStage, setPlanStage] = useState<PlanStage>('routing')
+  const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('risk')
   // Cancels the plan request that is running, when a new one starts.
   const planController = useRef<AbortController | null>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
@@ -254,7 +256,15 @@ export default function App() {
       <main className="map-area" id="map" aria-label="Map">
         <MapView plan={plan} selectedRouteId={selectedRouteId} onSelectRoute={selectRouteOnMap} onMapLoad={setMap} />
         <Legend />
-        {plan && plan.heatmap && map && <TimeSlider key={planVersion} map={map} heatmap={plan.heatmap} />}
+        {plan && plan.heatmap && map && (
+          <TimeSlider
+            key={planVersion}
+            map={map}
+            heatmap={plan.heatmap}
+            mode={heatmapMode}
+            onModeChange={setHeatmapMode}
+          />
+        )}
         {plan && !plan.heatmap && (
           <div className="map-card slider-card slider-card--empty" role="status">
             The weather heatmap is not available for this plan. See the note in the side panel.
